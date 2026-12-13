@@ -402,12 +402,17 @@ def on_message(message):
 def main():
     if not TOKEN:
         raise SystemExit("TELEGRAM_BOT_TOKEN is missing")
+    run_minutes = float(os.environ.get("RUN_MINUTES") or 0)
+    deadline = time.time() + run_minutes * 60 if run_minutes else None
     global limits
     limits = store.limits()
     me = call("getMe") or {}
     log.info("bot started as @%s", me.get("username"))
     offset = None
     while True:
+        if deadline and time.time() >= deadline:
+            log.info("run window finished, exiting so the next scheduled run takes over")
+            return
         try:
             updates = call("getUpdates", offset=offset, timeout=25, allowed_updates=["message", "callback_query"]) or []
         except Exception as exc:  # keep the loop alive whatever happens

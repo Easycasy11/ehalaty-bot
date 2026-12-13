@@ -10,9 +10,11 @@ Koyeb, a VPS). No webhook, no inbound port needed.
 import html
 import logging
 import os
+import re
 import time
 
 import requests
+from urllib.parse import quote
 
 from store import Store, StoreError
 
@@ -217,14 +219,49 @@ def show_balance(chat_id, message_id, tg_user):
     edit(chat_id, message_id, text, [[{"text": "➕ انشر إعلان", "callback_data": "new"}], back_row()])
 
 
+def invite_keyboard(link):
+    share = "https://t.me/share/url?url=%s&text=%s" % (
+        quote(link, safe=""), quote("انضم لبوت إحالاتي وسجّل من اللينك ده", safe=""))
+    return [[{"text": "📤 شارك اللينك", "url": share}],
+            [{"text": "🌐 افتح الموقع", "url": SITE}], back_row()]
+
+
+def invite_text(profile):
+    link = store.invite_link(profile.get("invite_code"))
+    return ("🔗 <b>لينك الإحالة بتاعك</b>\n\n<code>%s</code>\n\n"
+            "أي حد يفتح اللينك ده ويسجّل في البوت، تاخد <b>%s نقطة</b> على طول.\n"
+            "بحد أقصى %s نقطة في اليوم، والحساب بيتحسب مرة واحدة بس."
+            % (html.escape(link), limits.get("referral_bonus", 10), limits.get("referral_cap", 50)))
+
+
 def show_invite(chat_id, message_id, tg_user):
     profile = get_profile(chat_id, tg_user)
     if not profile:
         return
-    link = store.invite_link(profile.get("invite_code"))
-    text = ("🔗 <b>لينك الإحالة بتاعك</b>\n\n<code>%s</code>\n\n"
-            "كل واحد يسجّل من اللينك ده تاخد %s نقطة." % (html.escape(link), limits.get("referral_bonus", 10)))
-    edit(chat_id, message_id, text, [[{"text": "🌐 افتح الموقع", "url": SITE}], back_row()])
+    edit(chat_id, message_id, invite_text(profile), invite_keyboard(store.invite_link(profile.get("invite_code"))))
+
+
+def handle_start(chat_id, tg_user, text):
+    """`/start` and `/start <code>`: the payload is a referral code."""
+    parts = text.split(maxsplit=1)
+    payload = parts[1].strip() if len(parts) > 1 else ""
+    try:
+        is_new = store.linked_profile(tg_user["id"]) is None
+    except StoreError:
+        is_new = False
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    if payload and is_new:
+        code = re.sub(r"[^A-Za-z0-9]", "", payload)[:16].upper()
+        try:
+            status = store.attribute_referral(profile["id"], code)
+        except StoreError as exc:
+            log.error("attribute_referral failed: %s", exc)
+            status = None
+        if status == "ok":
+            send(chat_id, "🎁 اتسجلت إحالتك، وأهلاً بيك في إحالاتي.")
+    show_menu(chat_id, tg_user)
 
 
 def start_new(chat_id, message_id):
@@ -380,7 +417,7 @@ def on_message(message):
         return
     if text.startswith("/start"):
         SESSIONS.pop(chat_id, None)
-        show_menu(chat_id, tg_user)
+        handle_start(chat_id, tg_user, text)
         return
     if text.startswith("/help"):
         send(chat_id, "الأوامر: /start للقائمة، /balance للرصيد، /invite للينك الإحالة.")
@@ -394,7 +431,8 @@ def on_message(message):
     if text.startswith("/invite"):
         profile = get_profile(chat_id, tg_user)
         if profile:
-            send(chat_id, "🔗 لينك الإحالة:\n<code>%s</code>" % html.escape(store.invite_link(profile.get("invite_code"))))
+            link = store.invite_link(profile.get("invite_code"))
+            send(chat_id, invite_text(profile), invite_keyboard(link))
         return
     handle_text(chat_id, text, tg_user)
 

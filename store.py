@@ -66,6 +66,7 @@ class Store:
             "referral_bonus": int(self.setting("referral_bonus", 10) or 0),
             "max_listings": int(self.setting("max_listings_per_member", 5) or 5),
             "promo_reward": int(self.setting("promo_reward", 50) or 50),
+            "referral_cap": int(self.setting("referral_cap", 50) or 50),
         }
 
     # ---------- people ----------
@@ -158,5 +159,9 @@ class Store:
         })
 
     def invite_link(self, code):
-        base = os.environ.get("SITE_URL", "https://easy-cash-exchange.surge.sh").rstrip("/")
-        return "%s/?ref=%s" % (base, code) if code else base
+        """The bot's own deep link, so a referral is credited inside Telegram."""
+        base = "https://t.me/" + os.environ.get("BOT_USERNAME", "EhalatyaiBot").lstrip("@")
+        return "%s?start=%s" % (base, code) if code else base
+
+    def attribute_referral(self, user_id, code):
+        return self._rpc("bot_attribute_referral", {"p_user": user_id, "p_code": code})

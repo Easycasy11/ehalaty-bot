@@ -23,13 +23,21 @@ TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 API = "https://api.telegram.org/bot%s/" % TOKEN
 SITE = os.environ.get("SITE_URL", "https://easy-cash-exchange.surge.sh").rstrip("/")
 
+def _make_store():
+    """DATABASE_URL (direct Postgres) wins; otherwise the REST API with the service key."""
+    if os.environ.get("DATABASE_URL"):
+        from pg_store import PgStore
+        return PgStore()
+    return Store()
+
+
 class _LazyStore:
     """Connect on first use, so importing the module never needs env vars."""
     _inner = None
 
     def __getattr__(self, name):
         if self._inner is None:
-            self._inner = Store()
+            self._inner = _make_store()
         return getattr(self._inner, name)
 
 

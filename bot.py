@@ -99,6 +99,106 @@ def answer_cb(cb_id, text=None, alert=False):
 
 
 # ---------------------------------------------------------------- keyboards
+# ------------------------------------------------------- automatic clawback
+BOT_ID = {"value": None}
+
+
+def bot_id():
+    if not BOT_ID["value"]:
+        me = call("getMe") or {}
+        BOT_ID["value"] = me.get("id")
+    return BOT_ID["value"]
+
+
+def chat_handle(ref):
+    """@handle for a t.me link, a bare @name, or a plain username."""
+    ref = (ref or "").strip()
+    if not ref:
+        return None
+    if ref.startswith("http"):
+        m = re.search(r"t\.me/(?:joinchat/)?([A-Za-z0-9_+\-]+)", ref)
+        return "@" + m.group(1) if m else None
+    if ref.startswith("@"):
+        return ref
+    if re.fullmatch(r"[A-Za-z0-9_]{4,}", ref):
+        return "@" + ref
+    return None
+
+
+def refresh_chat(listing, listing_id=None):
+    """Resolve the channel behind a listing and whether the bot is an admin there."""
+    lid = listing_id or listing.get("listing_id") or listing.get("id")
+    handle = chat_handle(listing.get("telegram_ref"))
+    if not handle:
+        store.set_chat_status(lid, None, False, "مفيش لينك قناة صالح")
+        return None
+    chat = call("getChat", chat_id=handle)
+    if not chat or not chat.get("id"):
+        store.set_chat_status(lid, None, False, "مش قادر أوصل للقناة (%s)" % handle)
+        return None
+    cid = chat["id"]
+    member = call("getChatMember", chat_id=cid, user_id=bot_id())
+    status = (member or {}).get("status")
+    if status in ("administrator", "creator"):
+        store.set_chat_status(lid, cid, True, "البوت أدمن في القناة")
+        return cid
+    note = {
+        "left": "البوت مش عضو في القناة",
+        "kicked": "البوت متطرد من القناة",
+        "member": "البوت عضو بس مش أدمن",
+    }.get(status, "البوت مش عضو أو مش أدمن في القناة")
+    store.set_chat_status(lid, cid, False, note)
+    return None
+
+
+def clawback_sweep():
+    """Every 6 hours per listing: claw back from members who left the channel."""
+    try:
+        rows = store.listings_to_watch()
+    except StoreError as exc:
+        log.error("listings_to_watch failed: %s", exc)
+        return 0
+    if not rows:
+        return 0
+    moved = 0
+    for listing in rows:
+        lid = listing.get("listing_id")
+        cid = listing.get("chat_id")
+        member = call("getChatMember", chat_id=cid, user_id=bot_id())
+        status = (member or {}).get("status")
+        if status not in ("administrator", "creator"):
+            store.set_chat_status(lid, cid, False, "البوت مش أدمن في القناة دلوقتي")
+            log.info("clawback: bot is no longer admin on %s", cid)
+            continue
+        try:
+            claims = store.pending_clawback_claims(lid)
+        except StoreError as exc:
+            log.error("pending_clawback_claims failed: %s", exc)
+            continue
+        for claim in claims:
+            tg = claim.get("telegram_id")
+            if not tg:
+                continue
+            m = call("getChatMember", chat_id=cid, user_id=tg)
+            st = (m or {}).get("status")
+            if st in ("left", "kicked"):
+                try:
+                    amount = store.report_left_auto(claim["id"])
+                except StoreError as exc:
+                    log.error("auto clawback failed for claim %s: %s", claim["id"], exc)
+                    continue
+                moved += 1
+                log.info("auto clawback: %s left, %s points returned to the owner",
+                         claim.get("display_name"), amount)
+                owner_tg = store.telegram_id_for(listing.get("owner_id"))
+                if owner_tg:
+                    send(owner_tg, "🚫 <b>%s</b> غادر «%s»\n\nاتخصم منه <b>%s نقطة</b> ورجعت لرصيدك تلقائيًا."
+                         % (html.escape(claim.get("display_name") or "عضو"),
+                            html.escape(listing.get("title") or ""), amount))
+        store.set_chat_status(lid, cid, True, "البوت أدمن في القناة")
+    return moved
+
+
 def main_menu():
     return [
         [{"text": "📣 قنوات", "callback_data": "list:channel"},
@@ -216,7 +316,11 @@ def show_balance(chat_id, message_id, tg_user):
         )
     else:
         text += "\nمفيش إعلانات ليك لسه."
-    edit(chat_id, message_id, text, [[{"text": "➕ انشر إعلان", "callback_data": "new"}], back_row()])
+    kb = [[{"text": "👥 مستلمو: %s" % (m.get("title") or "")[:26], "callback_data": "recv:%s" % m["id"]}]
+          for m in mine[:5] if m.get("id")]
+    kb.append([{"text": "➕ انشر إعلان", "callback_data": "new"}])
+    kb.append(back_row())
+    edit(chat_id, message_id, text, kb)
 
 
 def invite_keyboard(link):
@@ -262,6 +366,97 @@ def handle_start(chat_id, tg_user, text):
         if status == "ok":
             send(chat_id, "🎁 اتسجلت إحالتك، وأهلاً بيك في إحالاتي.")
     show_menu(chat_id, tg_user)
+
+
+def show_claims(chat_id, message_id, listing_id, tg_user):
+    """Who took the reward on this listing, and who has been reported as gone."""
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    try:
+        listing = store.listing(listing_id)
+        rows = store.listing_claims(listing_id)
+    except StoreError as exc:
+        log.error("listing_claims failed: %s", exc)
+        edit(chat_id, message_id, "مش قادر أجيب المستلمين دلوقتي.", [back_row()])
+        return
+    if not listing or listing.get("owner_id") != profile["id"]:
+        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        return
+    if not rows:
+        edit(chat_id, message_id, "لسه محدش استلم مكافأة الإعلان ده.", [back_row()])
+        return
+    lines, kb = [], []
+    for r in rows:
+        name = html.escape(r.get("display_name") or "عضو")
+        if r.get("left_reported_at"):
+            lines.append("• <b>%s</b> — غادر · اتخصم %s نقطة" % (name, r.get("clawback_points") or 0))
+        else:
+            lines.append("• <b>%s</b> — استلم %s نقطة" % (name, listing.get("reward_points") or 0))
+            kb.append([{"text": "🚫 %s غادر" % (r.get("display_name") or "")[:24],
+                        "callback_data": "leftask:%s" % r["id"]}])
+    kb.append([{"text": "🔙 رصيدي", "callback_data": "balance"}])
+    text = ("👥 <b>مستلمو «%s»</b>\n\n%s\n\n"
+            "لو حد فيهم غادر القناة/الجروب بعد ما خد المكافأة، دوس على اسمه: هنخصم منه "
+            "ونرجّعلك النقاط، والبلاغ بيتسجل مرة واحدة لكل عضو." %
+            (html.escape(listing.get("title") or ""), "\n".join(lines)))
+    edit(chat_id, message_id, text, kb)
+
+
+def ask_left(chat_id, message_id, claim_id, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    try:
+        c = store.claim(claim_id)
+    except StoreError as exc:
+        log.error("claim failed: %s", exc)
+        c = None
+    if not c or c.get("owner_id") != profile["id"]:
+        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        return
+    if c.get("left_reported_at"):
+        edit(chat_id, message_id, "البلاغ ده اتسجل قبل كده.", [back_row()])
+        return
+    if c.get("status") != "confirmed":
+        edit(chat_id, message_id, "العضو ده ما استلمش مكافأة الإعلان ده.", [back_row()])
+        return
+    text = ("متأكد إن <b>%s</b> غادر؟\n\nهنخصم %s نقطة من رصيده (أو اللي متاح عنده لو أقل) "
+            "وترجعلك، والبلاغ بيتسجل مرة واحدة." %
+            (html.escape(c.get("display_name") or "العضو"), c.get("reward_points") or 0))
+    kb = [[{"text": "أيوه، غادر", "callback_data": "left:%s" % claim_id}],
+          [{"text": "🔙 رجوع", "callback_data": "recv:%s" % c["listing_id"]}]]
+    edit(chat_id, message_id, text, kb)
+
+
+def do_left(chat_id, message_id, claim_id, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    try:
+        c = store.claim(claim_id)
+    except StoreError:
+        c = None
+    if not c or c.get("owner_id") != profile["id"]:
+        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        return
+    try:
+        amount = store.report_left(claim_id, profile["id"])
+    except StoreError as exc:
+        log.error("report_left failed: %s", exc)
+        msg = str(exc)
+        if "already reported" in msg:
+            msg = "البلاغ ده اتسجل قبل كده."
+        elif "no paid reward" in msg:
+            msg = "العضو ده ما استلمش مكافأة الإعلان ده."
+        else:
+            msg = "مش قادر أسجل البلاغ دلوقتي."
+        edit(chat_id, message_id, html.escape(msg), [back_row()])
+        return
+    text = ("✅ اتسجل إن <b>%s</b> غادر.\n\nاتخصم <b>%s نقطة</b> ورجعت لرصيدك."
+            % (html.escape(c.get("display_name") or "العضو"), amount))
+    edit(chat_id, message_id, text,
+         [[{"text": "👥 المستلمين", "callback_data": "recv:%s" % c["listing_id"]}], back_row()])
 
 
 def start_new(chat_id, message_id):
@@ -363,6 +558,15 @@ def create_listing(chat_id, tg_user, session, reward):
             % (TYPE_ICON.get(session["kind"], "•"), html.escape(session["title"]),
                reward, cost + reward, cost, reward, fresh.get("points", 0)))
     send(chat_id, text, [[{"text": "💰 رصيدي", "callback_data": "balance"}], back_row()])
+    if session["kind"] in ("channel", "group"):
+        try:
+            cid = refresh_chat({"id": body.get("id") if isinstance(body, dict) else None,
+                                "telegram_ref": session["ref"]})
+            if not cid:
+                send(chat_id, "ℹ️ لو ضفت @EhalatyaiBot أدمن في القناة، هنفحص المستلمين تلقائيًا "
+                              "ونخصم من أي حد غادر. غير كده تقدر تبلّغ يدويًا من «رصيدي».")
+        except StoreError as exc:
+            log.error("refresh_chat failed: %s", exc)
 
 
 # ---------------------------------------------------------------- dispatch
@@ -400,6 +604,18 @@ def on_callback(cb):
     if data.startswith("kind:"):
         answer_cb(cb_id)
         ask_title(chat_id, message_id, data.split(":", 1)[1])
+        return
+    if data.startswith("recv:"):
+        answer_cb(cb_id)
+        show_claims(chat_id, message_id, data.split(":", 1)[1], tg_user)
+        return
+    if data.startswith("leftask:"):
+        answer_cb(cb_id)
+        ask_left(chat_id, message_id, data.split(":", 1)[1], tg_user)
+        return
+    if data.startswith("left:"):
+        answer_cb(cb_id)
+        do_left(chat_id, message_id, data.split(":", 1)[1], tg_user)
         return
     if data == "cancel":
         answer_cb(cb_id, "اتلغى.")

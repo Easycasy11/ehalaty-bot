@@ -145,6 +145,52 @@ class PgStore:
             "select id, title, type, reward_points, status, held_points from public.listings"
             " where owner_id = %s order by created_at desc limit 20", (user_id,))
 
+    def listing_claims(self, listing_id):
+        return self._all(
+            "select c.id, c.claimant_id, c.status, c.reviewed_at, c.left_reported_at, c.clawback_points,"
+            " p.display_name, p.points"
+            " from public.claims c join public.profiles p on p.id = c.claimant_id"
+            " where c.listing_id = %s and c.status = 'confirmed'"
+            " order by c.reviewed_at desc nulls last limit 20", (listing_id,))
+
+    def claim(self, claim_id):
+        return self._one(
+            "select c.id, c.listing_id, c.claimant_id, c.status, c.left_reported_at, c.clawback_points,"
+            " l.owner_id, l.title, l.reward_points, p.display_name"
+            " from public.claims c join public.listings l on l.id = c.listing_id"
+            " join public.profiles p on p.id = c.claimant_id where c.id = %s", (claim_id,))
+
+    def report_left(self, claim_id, reporter_id):
+        row = self._one("select public.report_member_left(%s, %s, 'owner') as a", (claim_id, reporter_id))
+        return row["a"] if row else 0
+
+    # ---------- automatic clawback ----------
+    def listings_to_watch(self):
+        return self._all("select * from public.listings_to_watch()")
+
+    def set_chat_status(self, listing_id, chat_id, is_admin, note):
+        self._exec(
+            "update public.listings set chat_id = %s, bot_is_admin = %s, chat_checked_at = now(),"
+            " chat_check_note = %s where id = %s",
+            (chat_id, bool(is_admin), note, listing_id),
+        )
+
+    def pending_clawback_claims(self, listing_id):
+        return self._all(
+            "select c.id, c.claimant_id, p.display_name, b.telegram_id"
+            " from public.claims c join public.profiles p on p.id = c.claimant_id"
+            " left join public.bot_links b on b.user_id = c.claimant_id"
+            " where c.listing_id = %s and c.status = 'confirmed' and c.left_reported_at is null",
+            (listing_id,))
+
+    def report_left_auto(self, claim_id):
+        row = self._one("select public.report_member_left(%s, null, 'auto') as a", (claim_id,))
+        return row["a"] if row else 0
+
+    def telegram_id_for(self, user_id):
+        row = self._one("select telegram_id from public.bot_links where user_id = %s limit 1", (user_id,))
+        return row["telegram_id"] if row else None
+
     def invite_link(self, code):
         """The bot's own deep link, so a referral is credited inside Telegram."""
         base = "https://t.me/" + os.environ.get("BOT_USERNAME", "EhalatyaiBot").lstrip("@")

@@ -158,6 +158,68 @@ class Store:
             "order": "created_at.desc", "limit": "20",
         })
 
+    def listing_claims(self, listing_id):
+        rows = self._select("claims", {
+            "listing_id": "eq.%s" % listing_id,
+            "status": "eq.confirmed",
+            "select": "id,claimant_id,status,reviewed_at,left_reported_at,clawback_points,profiles(display_name,points)",
+            "order": "reviewed_at.desc", "limit": "20",
+        })
+        out = []
+        for r in rows or []:
+            prof = r.pop("profiles", None) or {}
+            r["display_name"] = prof.get("display_name")
+            r["points"] = prof.get("points")
+            out.append(r)
+        return out
+
+    def claim(self, claim_id):
+        rows = self._select("claims", {
+            "id": "eq.%s" % claim_id,
+            "select": "id,listing_id,claimant_id,status,left_reported_at,clawback_points,"
+                      "listings(owner_id,title,reward_points),profiles(display_name)",
+        })
+        if not rows:
+            return None
+        r = rows[0]
+        lst = r.pop("listings", None) or {}
+        prof = r.pop("profiles", None) or {}
+        r.update(owner_id=lst.get("owner_id"), title=lst.get("title"),
+                 reward_points=lst.get("reward_points"), display_name=prof.get("display_name"))
+        return r
+
+    def report_left(self, claim_id, reporter_id):
+        return self._rpc("report_member_left", {"p_claim": claim_id, "p_reporter": reporter_id, "p_source": "owner"})
+
+    def listings_to_watch(self):
+        return self._rpc("listings_to_watch", {}) or []
+
+    def set_chat_status(self, listing_id, chat_id, is_admin, note):
+        self._rpc("bot_set_chat_status", {
+            "p_listing": listing_id, "p_chat": chat_id,
+            "p_admin": bool(is_admin), "p_note": note,
+        })
+
+    def pending_clawback_claims(self, listing_id):
+        rows = self._select("claims", {
+            "listing_id": "eq.%s" % listing_id, "status": "eq.confirmed",
+            "left_reported_at": "is.null",
+            "select": "id,claimant_id,profiles(display_name)",
+        })
+        out = []
+        for r in rows or []:
+            prof = r.pop("profiles", None) or {}
+            r["display_name"] = prof.get("display_name")
+            out.append(r)
+        return out
+
+    def report_left_auto(self, claim_id):
+        return self._rpc("report_member_left", {"p_claim": claim_id, "p_source": "auto"})
+
+    def telegram_id_for(self, user_id):
+        rows = self._select("bot_links", {"user_id": "eq.%s" % user_id, "select": "telegram_id", "limit": "1"})
+        return rows[0]["telegram_id"] if rows else None
+
     def invite_link(self, code):
         """The bot's own deep link, so a referral is credited inside Telegram."""
         base = "https://t.me/" + os.environ.get("BOT_USERNAME", "EhalatyaiBot").lstrip("@")

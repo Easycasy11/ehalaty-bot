@@ -7,6 +7,7 @@ never poll at the same time (Telegram rejects concurrent getUpdates).
 import logging
 import os
 import sys
+import threading
 import time
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -42,6 +43,22 @@ def hold_lock():
     return True
 
 
+SWEEP_EVERY_MINUTES = 30
+
+
+def sweep_forever():
+    """Automatic clawback, a few times per run; each listing is checked every 6h."""
+    import bot
+    while True:
+        try:
+            moved = bot.clawback_sweep()
+            if moved:
+                log.info("clawback sweep finished: %s member(s) charged", moved)
+        except Exception:
+            log.exception("clawback sweep crashed")
+        time.sleep(SWEEP_EVERY_MINUTES * 60)
+
+
 def main():
     if not os.environ.get("TELEGRAM_BOT_TOKEN"):
         raise SystemExit("TELEGRAM_BOT_TOKEN is missing")
@@ -49,6 +66,7 @@ def main():
         return
     os.environ.setdefault("RUN_MINUTES", "350")
     import bot
+    threading.Thread(target=sweep_forever, daemon=True).start()
     bot.main()
 
 

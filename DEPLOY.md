@@ -33,3 +33,20 @@ Render بينيم الخدمة المجانية بعد ١٥ دقيقة بدون 
 
 ## بديل: Docker
 `Dockerfile` موجود، فأي منصة بتقبل Docker (Koyeb / Fly / VPS) تشغّله بنفس المتغيرات والبورت 8080.
+
+## الطريقة الشغالة فعلاً: GitHub Actions (مجاني بالكامل، من غير كارت)
+
+الريبو: https://github.com/Easycasy11/ehalaty-bot
+
+- `.github/workflows/bot.yml` بيشتغل كل ٥ دقايق. كل تشغيل بيفتح `worker.py`، اللي بياخد قفل في Postgres
+  (`pg_try_advisory_lock`) عشان مفيش نسختين يعملوا poll في نفس الوقت، وبيـ poll لمدة ٣٥٠ دقيقة وبعدها يخرج،
+  والتشغيل اللي بعده بيكمل على طول. النتيجة: البوت متصل ٢٤/٧ عملياً (فجوة ثواني كل ~٦ ساعات).
+- `.github/workflows/heartbeat.yml` بيعمل commit شهري عشان GitHub ميقفلش الجدولة بعد ٦٠ يوم سكون.
+- الأسرار في Settings → Secrets and variables → Actions: `TELEGRAM_BOT_TOKEN`، `DATABASE_URL`، `SUPABASE_URL`، `SITE_URL`.
+  مفيش أي سر في الكود، و `.env` مش مرفوع.
+- التشغيل اليدوي: Actions → bot → Run workflow.
+
+## البدائل اللي اتجربت ووقفت
+- **Render**: بيطلب كارت (تفويض مؤقت ١ دولار) حتى على الخطة المجانية.
+- **Hugging Face Spaces**: الإيميل المستخدم فيه حساب بالفعل، ومفيش باسورد متسجل عندنا ولا وصول للإيميل، فمش قادرين ندخل.
+  لو الباسورد اتوفر، نفس الـ Dockerfile بيشتغل زي ما هو، والـ secrets هي نفسها.

@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: ehalaty-bot
+    runtime: python
+    plan: free
+    healthCheckPath: /health
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    autoDeploy: true
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: SUPABASE_URL
+        value: https://stblxvucvidmbdmqhcnj.supabase.co
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: SITE_URL
+        value: https://easy-cash-exchange.surge.sh

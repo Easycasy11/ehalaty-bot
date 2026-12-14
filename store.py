@@ -66,7 +66,8 @@ class Store:
             "referral_bonus": int(self.setting("referral_bonus", 10) or 0),
             "max_listings": int(self.setting("max_listings_per_member", 5) or 5),
             "promo_reward": int(self.setting("promo_reward", 50) or 50),
-            "referral_cap": int(self.setting("referral_cap", 50) or 50),
+            "referral_cap": int(self.setting("referral_cap", 0) or 0),
+            "min_reward": int(self.setting("min_reward", 0) or 0),
         }
 
     # ---------- people ----------

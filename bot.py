@@ -418,10 +418,12 @@ def invite_keyboard(link):
 
 def invite_text(profile):
     link = store.invite_link(profile.get("invite_code"))
+    cap = limits.get("referral_cap", 0)
+    limit_line = ("من غير حد أقصى لعدد الدعوات، وكل حساب بيتحسب مرة واحدة بس." if not cap
+                  else "بحد أقصى %s دعوة في اليوم، وكل حساب بيتحسب مرة واحدة بس." % cap)
     return ("🔗 <b>لينك الإحالة بتاعك</b>\n\n<code>%s</code>\n\n"
-            "أي حد يفتح اللينك ده ويسجّل في البوت، تاخد <b>%s نقطة</b> على طول.\n"
-            "بحد أقصى %s نقطة في اليوم، والحساب بيتحسب مرة واحدة بس."
-            % (html.escape(link), limits.get("referral_bonus", 10), limits.get("referral_cap", 50)))
+            "أي حد يفتح اللينك ده ويسجّل في البوت، تاخد <b>%s نقطة</b>.\n%s"
+            % (html.escape(link), limits.get("referral_bonus", 0), limit_line))
 
 
 def show_invite(chat_id, message_id, tg_user):
@@ -952,20 +954,22 @@ def handle_text(chat_id, text, tg_user):
             send(chat_id, "اكتب المطلوب من العضو.")
             return
         session.update(step="reward", action=text[:200])
-        default_reward = 5
-        send(chat_id, "💎 اكتب <b>مكافأة الإعلان</b> بالنقاط (مثال: %s).\n"
+        min_reward = limits.get("min_reward", 0)
+        example = max(10, min_reward)
+        send(chat_id, "💎 اكتب <b>مكافأة الإعلان</b> بالنقاط (أقل حاجة %s، مثال: %s).\n"
                       "النشر بيكلف %s نقطة والمكافأة بتتحجز من رصيدك."
-                      % (default_reward, limits.get("publish_cost", 10)))
+                      % (min_reward, example, limits.get("publish_cost", 10)))
         return
 
     if step == "reward":
         try:
             reward = int(text)
         except ValueError:
-            send(chat_id, "اكتب رقم صحيح، مثال: 5")
+            send(chat_id, "اكتب رقم صحيح، مثال: %s" % max(10, limits.get("min_reward", 0)))
             return
-        if reward < 0 or reward > 100000:
-            send(chat_id, "الرقم لازم يكون بين 0 و 100000.")
+        min_reward = limits.get("min_reward", 0)
+        if reward < min_reward or reward > 100000:
+            send(chat_id, "المكافأة لازم تكون بين %s و 100000 نقطة." % min_reward)
             return
         create_listing(chat_id, tg_user, session, reward)
         return
@@ -985,6 +989,8 @@ def create_listing(chat_id, tg_user, session, reward):
         msg = str(exc)
         if "not enough points" in msg:
             hint = "نقاطك مش كفاية للنشر. اعمل مهام عند أعضاء تانيين الأول."
+        elif "reward below minimum" in msg:
+            hint = "أقل مكافأة مسموحة للمهمة %s نقطة." % limits.get("min_reward", 0)
         elif "listing limit reached" in msg:
             hint = "وصلت للحد الأقصى من الإعلانات الشغالة. وقّف إعلان أو امسحه من «رصيدي»."
         elif "banned" in msg:

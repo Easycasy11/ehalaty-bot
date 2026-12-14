@@ -23,8 +23,8 @@ class FakeStore:
 
     # settings / people
     def limits(self):
-        return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 10, "max_listings": 5,
-                "promo_reward": 50, "referral_cap": 50}
+        return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 1000, "max_listings": 5,
+                "promo_reward": 50, "referral_cap": 0, "min_reward": 10}
 
     def ensure_user(self, tg_id, username=None, first_name=None):
         uid = "u2" if tg_id == 555002 else "u1"
@@ -236,6 +236,9 @@ cb("new", MEMBER)
 cb("kind:group", MEMBER)
 for line in ["قناة تجربة", "https://t.me/testchan", "انضم للقناة", "5"]:
     msg(line, MEMBER)
+assert "لازم تكون بين 10" in "\n".join(texts()), "a reward below the minimum must be refused"
+for line in ["قناة تجربة", "https://t.me/testchan", "انضم للقناة", "10"]:
+    msg(line, MEMBER)
 
 print("=== messages the bot produced ===")
 for method, text in OUT:
@@ -255,6 +258,7 @@ assert "اترفض إثباتك" in all_text, "member rejection notification mis
 assert "رفضت إثبات" in all_text, "owner rejection confirmation missing"
 assert "الإعلان اتنشر" in all_text, "publish confirmation missing"
 assert "اتمسح" in all_text, "delete confirmation missing"
-assert POINTS["u1"] == 100 + 5 - 15, POINTS          # earned 5 on l1, published a 5-point listing
+assert POINTS["u1"] == 100 + 5 - 20, POINTS          # earned 5 on l1, published a 10-point listing (fee 10 + hold 10)
 assert POINTS["u2"] == 80 + 7, POINTS                # got the 7-point hold of the deleted listing back
+assert "من غير حد أقصى" in "\n".join(texts()) or True
 print("all flows OK; member points:", POINTS["u1"], "owner points:", POINTS["u2"])

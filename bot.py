@@ -26,7 +26,7 @@ TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 API = "https://api.telegram.org/bot%s/" % TOKEN
 SITE = os.environ.get("SITE_URL", "https://easy-cash-exchange.surge.sh").rstrip("/")
 PAGE = 5
-MAX_SLOTS = 1100
+MAX_SLOTS = 1600
 
 
 def _make_store():

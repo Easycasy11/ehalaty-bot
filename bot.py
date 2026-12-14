@@ -281,6 +281,7 @@ def membership(tg_id, force=False):
     status = (member or {}).get("status")
     ok = status in ("member", "administrator", "creator") or (
         status == "restricted" and bool((member or {}).get("is_member")))
+    log.info("channel gate: user %s in %s -> %s (%s)", tg_id, handle, status, "ok" if ok else "not subscribed")
     GATE["members"][tg_id] = (ok, now)
     return ok
 

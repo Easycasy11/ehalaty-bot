@@ -52,8 +52,7 @@ def sweep_forever():
     while True:
         try:
             approved = bot.auto_approve_sweep()
-            if approved:
-                log.info("auto approve sweep: %s claim(s) approved", approved)
+            log.info("auto approve sweep: %s claim(s) approved", approved)
         except Exception:
             log.exception("auto approve sweep crashed")
         try:

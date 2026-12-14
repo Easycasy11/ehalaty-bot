@@ -56,6 +56,13 @@ def sweep_forever():
         except Exception:
             log.exception("auto approve sweep crashed")
         try:
+            told_admin, told_customer = bot.promo_sweep()
+            if told_admin or told_customer:
+                log.info("promo sweep: %s order(s) to the admin, %s decision(s) to customers",
+                         told_admin, told_customer)
+        except Exception:
+            log.exception("promo sweep crashed")
+        try:
             moved = bot.clawback_sweep()
             if moved:
                 log.info("clawback sweep finished: %s member(s) charged", moved)

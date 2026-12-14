@@ -279,6 +279,30 @@ class PgStore:
             (chat_id, bool(is_admin), note, listing_id),
         )
 
+    # ---------- paid promotion packages ----------
+    def admin_telegram_ids(self):
+        rows = self._all(
+            "select b.telegram_id from public.admins a join public.bot_links b on b.user_id = a.user_id")
+        return [r["telegram_id"] for r in rows if r.get("telegram_id")]
+
+    def promo_orders_to_notify(self):
+        return self._all("select * from public.promo_orders_to_notify()")
+
+    def mark_promo_notified(self, order_id, side):
+        self._exec("select public.mark_promo_notified(%s, %s)", (order_id, side))
+
+    def promo_order(self, order_id):
+        return self._one("select * from public.promo_orders where id = %s", (order_id,))
+
+    def set_promo_order_status(self, order_id, status, reason=None):
+        row = self._one("select to_json(public.set_promo_order_status(%s, %s, %s)) as j",
+                        (order_id, status, reason))
+        return (row or {}).get("j")
+
+    def promo_payment_info(self):
+        row = self._one("select public.promo_payment_info() as j")
+        return (row or {}).get("j") or {}
+
     def pending_clawback_claims(self, listing_id):
         return self._all(
             "select c.id, c.claimant_id, p.display_name, b.telegram_id"

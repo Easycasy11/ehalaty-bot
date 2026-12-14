@@ -276,4 +276,22 @@ EN = {
     '👋 أنا بوت إحالاتي. كل حاجة بتتعمل في الخاص عشان مفيش رسايل في الجروب.': '👋 I am the Ehalaty bot. Everything happens in a private chat, so I keep groups quiet.',
     '💬 افتح البوت في الخاص': '💬 Open the bot privately',
     'عندك طلب مستني على الإعلان ده — راجعه الأول، وبعدها تقدر تحذف/توقف.': 'You have a request waiting on this listing — review it first, then you can delete or pause it.',
+
+    # ---- paid promotion packages ----
+    "القناة: <b>%s</b>": "Channel: <b>%s</b>",
+    "الباقة: %s مشترك": "Package: %s members",
+    "السعر: %s دولار": "Price: $%s",
+    "ابعت USDT على شبكة %s بس — أي شبكة تانية الفلوس بتضيع.":
+        "Send USDT on the %s network only. On any other network the money is lost.",
+    "الشبكة: %s": "Network: %s",
+    "العنوان: <code>%s</code>": "Address: <code>%s</code>",
+    "💰 <b>اتأكد دفعك — شكرًا!</b>\n\n%s\n\nهيبدأ عرض قناتك على %s مشترك في أقرب وقت.":
+        "💰 <b>Payment confirmed, thank you!</b>\n\n%s\n\nYour channel will start showing to %s members shortly.",
+    "❌ <b>طلب الباقة اترفض</b>\n\n%s\n\n%s":
+        "❌ <b>Your package order was rejected</b>\n\n%s\n\n%s",
+    "لو حابب تعرف السبب، كلّمنا هنا.": "Message us here if you want to know why.",
+    "✅ <b>اتوافق على طلب الباقة</b>\n\n%s\n\n%s":
+        "✅ <b>Your package order is approved</b>\n\n%s\n\n%s",
+    "بعد التحويل ابعتلنا صورة التحويل (TxID) وهنأكد الطلب يدويًا.":
+        "After the transfer send us the transaction hash (TxID) and we confirm the order manually.",
 }

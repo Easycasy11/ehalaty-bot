@@ -838,6 +838,196 @@ def notify_new_claim(claim, profile):
                      "الطلب ظاهر له على الموقع وهيتراجع من هناك."))
 
 
+# ------------------------------------------------------- paid promo packages
+PROMO_LABEL = {"pending": "مستني المراجعة", "approved": "اتوافق — مستني الدفع",
+               "paid": "مدفوع ✅", "rejected": "مرفوض"}
+
+
+def promo_admin_chats():
+    """Telegram ids of the site admins: the people who approve promo orders."""
+    try:
+        return store.admin_telegram_ids() or []
+    except StoreError as exc:
+        log.error("promo: admin lookup failed: %s", exc)
+        return []
+
+
+def promo_pay_info():
+    try:
+        return store.promo_payment_info() or {}
+    except StoreError as exc:
+        log.error("promo: payment info lookup failed: %s", exc)
+        return {}
+
+
+def promo_summary(row):
+    return (tr("القناة: <b>%s</b>") % html.escape(row.get("channel_name") or "")
+            + "\n" + tr("الباقة: %s مشترك") % row.get("package_size")
+            + "\n" + tr("السعر: %s دولار") % row.get("price_usd"))
+
+
+def promo_pay_block(info=None):
+    """The wallet, the network and the warning, straight from app_settings."""
+    info = info if info is not None else promo_pay_info()
+    net = (info or {}).get("network") or ""
+    wallet = (info or {}).get("wallet") or ""
+    note = (info or {}).get("note") or ""
+    lines = []
+    if net:
+        lines.append("⚠️ " + tr("ابعت USDT على شبكة %s بس — أي شبكة تانية الفلوس بتضيع.") % net)
+        lines.append(tr("الشبكة: %s") % html.escape(net))
+    if wallet:
+        lines.append(tr("العنوان: <code>%s</code>") % html.escape(wallet))
+    if note:
+        lines.append(html.escape(note))
+    return "\n".join(lines)
+
+
+def promo_admin_card(row, status=None):
+    status = status or row.get("status")
+    text = ("📦 <b>طلب باقة ترويج</b>\n\n"
+            + promo_summary(row) + "\n"
+            + html.escape(row.get("channel_link") or "") + "\n")
+    contact = row.get("contact")
+    if contact:
+        text += "تواصل: " + html.escape(contact) + "\n"
+    text += "\nالحالة: <b>" + PROMO_LABEL.get(status, status or "") + "</b>"
+    if status == "rejected" and row.get("reject_reason"):
+        text += "\nالسبب: " + html.escape(row["reject_reason"])
+    return text
+
+
+def promo_admin_buttons(row, status=None):
+    status = status or row.get("status")
+    oid = row.get("id")
+    if status == "pending":
+        return [[{"text": "✅ موافقة", "callback_data": "promo:ok:%s" % oid},
+                 {"text": "❌ رفض", "callback_data": "promo:no:%s" % oid}]]
+    if status == "approved":
+        return [[{"text": "💰 تم استلام الدفع", "callback_data": "promo:paid:%s" % oid}]]
+    return None
+
+
+def promo_customer_text(row):
+    status = row.get("status")
+    summary = promo_summary(row)
+    if status == "approved":
+        pay = promo_pay_block()
+        if not (promo_pay_info() or {}).get("note"):
+            pay += "\n" + tr("بعد التحويل ابعتلنا صورة التحويل (TxID) وهنأكد الطلب يدويًا.")
+        return tr("✅ <b>اتوافق على طلب الباقة</b>\n\n%s\n\n%s") % (summary, pay)
+    if status == "paid":
+        return (tr("💰 <b>اتأكد دفعك — شكرًا!</b>\n\n%s\n\n"
+                   "هيبدأ عرض قناتك على %s مشترك في أقرب وقت.")
+                % (summary, row.get("package_size")))
+    reason = html.escape(row.get("reject_reason") or "")
+    return (tr("❌ <b>طلب الباقة اترفض</b>\n\n%s\n\n%s")
+            % (summary, reason or tr("لو حابب تعرف السبب، كلّمنا هنا.")))
+
+
+def promo_text_for(row):
+    """Build the customer message in their own language, not the caller's."""
+    previous = current_lang()
+    try:
+        try:
+            set_lang((store.profile(row.get("user_id")) or {}).get("language"))
+        except StoreError:
+            pass
+        return promo_customer_text(row)
+    finally:
+        set_lang(previous)
+
+
+def promo_sweep():
+    """New orders go to the admin, decisions go to the customer. Returns (admin, customer) counts."""
+    try:
+        rows = store.promo_orders_to_notify() or []
+    except StoreError as exc:
+        log.error("promo_orders_to_notify failed: %s", exc)
+        return 0, 0
+    if not rows:
+        return 0, 0
+    admins = promo_admin_chats()
+    told_admin = told_customer = 0
+    for row in rows:
+        oid = row.get("id")
+        status = row.get("status")
+        if status == "pending" and not row.get("admin_notified_at"):
+            if not admins:
+                log.warning("promo order %s: no admin has a Telegram link, nobody was told", oid)
+                continue
+            text = promo_admin_card(row)
+            kb = promo_admin_buttons(row)
+            delivered = False
+            for tg in admins:
+                if send(tg, text, kb):
+                    delivered = True
+            if delivered:
+                store.mark_promo_notified(oid, "admin")
+                told_admin += 1
+            else:
+                log.warning("promo order %s: admin notification failed", oid)
+        elif status in ("approved", "rejected", "paid") and not row.get("customer_notified_at"):
+            delivered = notify(row.get("user_id"), promo_text_for(row))
+            if not delivered:
+                log.info("promo order %s: customer %s has no Telegram link; the decision shows on the site",
+                         oid, row.get("user_id"))
+            store.mark_promo_notified(oid, "customer")
+            told_customer += 1
+    return told_admin, told_customer
+
+
+def promo_decide(cb, parts, chat_id, message_id, tg_user):
+    """The admin's three buttons: approve, reject, mark paid."""
+    cb_id = cb["id"]
+    action = parts[1] if len(parts) > 1 else ""
+    oid = parts[2] if len(parts) > 2 else ""
+    if tg_user.get("id") not in promo_admin_chats():
+        answer_cb(cb_id, "الطلب ده للإدارة بس.", alert=True)
+        return
+    if not oid:
+        answer_cb(cb_id)
+        return
+    try:
+        row = store.promo_order(oid)
+    except StoreError as exc:
+        log.error("promo: could not read order %s: %s", oid, exc)
+        answer_cb(cb_id, "مش قدرت أقرأ الطلب، جرّب تاني.", alert=True)
+        return
+    if not row:
+        answer_cb(cb_id, "الطلب مش موجود.", alert=True)
+        return
+    status = row.get("status")
+    if action == "ok":
+        if status != "pending":
+            answer_cb(cb_id, "الطلب ده اتقرر خلاص.", alert=True)
+            return
+        new_status, note, reply = "approved", None, "اتوافق ✅"
+    elif action == "no":
+        if status not in ("pending", "approved"):
+            answer_cb(cb_id, "الطلب ده اتقرر خلاص.", alert=True)
+            return
+        new_status, note, reply = "rejected", "مرفوض من الإدارة", "اترفض ❌"
+    elif action == "paid":
+        if status not in ("approved", "paid"):
+            answer_cb(cb_id, "الطلب لسه مااتوافقش.", alert=True)
+            return
+        new_status, note, reply = "paid", None, "اتسجل الدفع 💰"
+    else:
+        answer_cb(cb_id)
+        return
+    try:
+        updated = store.set_promo_order_status(oid, new_status, note) or row
+    except StoreError as exc:
+        log.error("promo: setting %s on order %s failed: %s", new_status, oid, exc)
+        answer_cb(cb_id, "التحديث فشل، جرّب تاني.", alert=True)
+        return
+    answer_cb(cb_id, reply)
+    log.info("promo order %s -> %s (admin %s)", oid, new_status, tg_user.get("id"))
+    edit(chat_id, message_id, promo_admin_card(updated, new_status), promo_admin_buttons(updated, new_status))
+    promo_sweep()
+
+
 def show_inbox(chat_id, message_id, tg_user):
     """Every claim on the owner's listings that is waiting for a decision."""
     profile = get_profile(chat_id, tg_user)
@@ -1504,6 +1694,9 @@ def on_callback(cb):
             return
         answer_cb(cb_id, tr("تمام ✅"))
         show_menu(chat_id, tg_user, message_id)
+        return
+    if head == "promo":
+        promo_decide(cb, parts, chat_id, message_id, tg_user)
         return
     if gate_blocks(chat_id, tg_user, message_id):
         return

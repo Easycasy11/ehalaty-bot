@@ -223,6 +223,32 @@ class Store:
             "p_admin": bool(is_admin), "p_note": note,
         })
 
+    # ---------- paid promotion packages ----------
+    def admin_telegram_ids(self):
+        rows = self._select("admins", {"select": "user_id,profiles(bot_links(telegram_id))"})
+        out = []
+        for r in rows or []:
+            for link in ((r.get("profiles") or {}).get("bot_links") or []):
+                if link.get("telegram_id"):
+                    out.append(link["telegram_id"])
+        return out
+
+    def promo_orders_to_notify(self):
+        return self._rpc("promo_orders_to_notify", {}) or []
+
+    def mark_promo_notified(self, order_id, side):
+        return self._rpc("mark_promo_notified", {"p_id": order_id, "p_side": side})
+
+    def promo_order(self, order_id):
+        rows = self._select("promo_orders", {"id": "eq.%s" % order_id, "select": "*", "limit": "1"})
+        return rows[0] if rows else None
+
+    def set_promo_order_status(self, order_id, status, reason=None):
+        return self._rpc("set_promo_order_status", {"p_id": order_id, "p_status": status, "p_reason": reason})
+
+    def promo_payment_info(self):
+        return self._rpc("promo_payment_info", {}) or {}
+
     def pending_clawback_claims(self, listing_id):
         rows = self._select("claims", {
             "listing_id": "eq.%s" % listing_id, "status": "eq.confirmed",

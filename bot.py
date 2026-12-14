@@ -210,6 +210,110 @@ def clawback_sweep():
     return moved
 
 
+# --------------------------------------------------- forced channel subscription
+# The bot can require a channel subscription. The channel lives in app_settings
+# (gate_channel + gate_enabled) so it can be changed without a deploy, and the
+# website never looks at it.
+GATE = {"handle": None, "enabled": False, "loaded_at": 0.0, "members": {}, "warned_at": 0.0}
+GATE_TTL = 600  # seconds a member's answer is reused before asking Telegram again
+
+
+def gate_config():
+    """(handle, link) of the required channel, or None when the gate is off."""
+    now = time.time()
+    if now - GATE["loaded_at"] > 300:
+        try:
+            handle = store.setting_text("gate_channel")
+            enabled = int(store.setting("gate_enabled", 0) or 0) == 1
+        except StoreError as exc:
+            log.error("gate settings failed: %s", exc)
+            return None
+        GATE.update(handle=handle, enabled=bool(enabled and handle), loaded_at=now)
+    if not GATE["enabled"]:
+        return None
+    return GATE["handle"]
+
+
+def gate_link(handle):
+    if not handle:
+        return None
+    if handle.startswith("http"):
+        return handle
+    if handle.startswith("@"):
+        return "https://t.me/" + handle[1:]
+    if re.fullmatch(r"-?\d+", handle):
+        return None  # a bare chat id has no public link to offer
+    return "https://t.me/" + handle
+
+
+def warn_owner_once(text):
+    """Tell the owner something once every 6 hours (never spam him)."""
+    now = time.time()
+    if now - GATE["warned_at"] < 6 * 3600:
+        return
+    GATE["warned_at"] = now
+    try:
+        row = store.admin_telegram_id()
+    except StoreError as exc:
+        log.error("admin_telegram_id failed: %s", exc)
+        return
+    tg = (row or {}).get("telegram_id") if isinstance(row, dict) else row
+    if tg:
+        send(tg, text)
+
+
+def membership(tg_id, force=False):
+    """True = subscribed, False = not, None = can't tell (so never lock anyone out)."""
+    handle = gate_config()
+    if not handle or not tg_id:
+        return True
+    now = time.time()
+    cached = GATE["members"].get(tg_id)
+    if cached and not force and now - cached[1] < GATE_TTL:
+        return cached[0]
+    member = call("getChatMember", chat_id=handle, user_id=tg_id)
+    if member is None:
+        log.warning("channel gate: cannot verify membership in %s (bot not admin?)", handle)
+        warn_owner_once("⚠️ <b>فحص الاشتراك واقف</b>\n\nمش قادر أشوف مين مشترك في القناة "
+                        "<code>%s</code>. ضيف @EhalatyaiBot أدمن في القناة عشان الاشتراك الإجباري يشتغل.\n"
+                        "لحد ما تعملها، البوت مفتوح للكل ومش بيقفل حد." % html.escape(handle))
+        return None
+    status = (member or {}).get("status")
+    ok = status in ("member", "administrator", "creator") or (
+        status == "restricted" and bool((member or {}).get("is_member")))
+    GATE["members"][tg_id] = (ok, now)
+    return ok
+
+
+def send_gate(chat_id, message_id=None, again=False):
+    handle = gate_config()
+    link = gate_link(handle)
+    if again:
+        text = ("لسه مش شايفك مشترك. اشترك في القناة الأول وبعدين دوس «✅ تحققت» تاني.")
+    else:
+        text = ("🔒 <b>خطوة واحدة قبل ما تبدأ</b>\n\n"
+                "عشان تستخدم بوت إحالاتي، لازم تكون مشترك في قناتنا:\n%s\n\n"
+                "اشترك الأول، وبعدين دوس «✅ تحققت»."
+                % html.escape(link or handle or ""))
+    kb = []
+    if link:
+        kb.append([{"text": "📣 اشترك في القناة", "url": link}])
+    kb.append([{"text": "✅ تحققت", "callback_data": "gate:check"}])
+    if message_id:
+        edit(chat_id, message_id, text, kb)
+    else:
+        send(chat_id, text, kb)
+
+
+def gate_blocks(chat_id, tg_user, message_id=None, force=False):
+    """True when the member may not use the bot now (the gate message was sent)."""
+    ok = membership((tg_user or {}).get("id"), force=force)
+    if ok is not False:
+        return False
+    send_gate(chat_id, message_id, again=force)
+    return True
+
+
 # ---------------------------------------------------------------- keyboards
 def main_menu():
     return [
@@ -453,6 +557,8 @@ def handle_start(chat_id, tg_user, text):
             status = None
         if status == "ok":
             send(chat_id, "🎁 اتسجلت إحالتك، وأهلاً بيك في إحالاتي.")
+    if gate_blocks(chat_id, tg_user):
+        return
     show_menu(chat_id, tg_user)
 
 
@@ -1140,6 +1246,15 @@ def on_callback(cb):
     if head == "noop":
         answer_cb(cb_id)
         return
+    if head == "gate":
+        answer_cb(cb_id)
+        if gate_blocks(chat_id, tg_user, message_id, force=True):
+            return
+        answer_cb(cb_id, "تمام ✅")
+        show_menu(chat_id, tg_user, message_id)
+        return
+    if gate_blocks(chat_id, tg_user, message_id):
+        return
     if data == "menu":
         answer_cb(cb_id)
         show_menu(chat_id, tg_user, message_id)
@@ -1242,6 +1357,8 @@ def on_message(message):
     text = (message.get("text") or message.get("caption") or "").strip()
     photo = message.get("photo") or []
     if not chat_id:
+        return
+    if not (message.get("text") or "").strip().startswith("/start") and gate_blocks(chat_id, tg_user):
         return
     if photo:
         session = SESSIONS.get(chat_id) or {}

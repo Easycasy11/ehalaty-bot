@@ -158,6 +158,15 @@ class FakeStore:
     def set_chat_status(self, listing_id, chat_id, is_admin, note):
         return None
 
+    def setting(self, key, default=None):
+        return {"gate_enabled": 1}.get(key, default)
+
+    def setting_text(self, key, default=None):
+        return "@testchannel" if key == "gate_channel" else default
+
+    def admin_telegram_id(self):
+        return {"telegram_id": 555002}
+
     def invite_link(self, code):
         return "https://t.me/EhalatyaiBot?start=%s" % code
 
@@ -165,7 +174,14 @@ class FakeStore:
         return "ok"
 
 
+MEMBERSHIP = {"status": "left", "broken": False}
+
+
 def fake_call(method, **payload):
+    if method == "getChatMember":
+        if MEMBERSHIP["broken"]:
+            return None
+        return {"status": MEMBERSHIP["status"], "user": {"id": payload.get("user_id")}}
     OUT.append((method, payload.get("text") or payload.get("caption") or payload.get("callback_query_id") or ""))
     return {"message_id": 1}
 
@@ -194,6 +210,25 @@ def msg(text, user, photo=None):
 def texts():
     return [t for m, t in OUT if m in ("sendMessage", "sendPhoto", "editMessageText")]
 
+
+# --- forced subscription gate
+msg("/start", MEMBER)
+assert "خطوة واحدة قبل ما تبدأ" in "\n".join(texts()), "an unsubscribed member must see the gate"
+assert "أهلاً بيك" not in "\n".join(texts()), "the menu must not open before the subscription"
+cb("gate:check", MEMBER)
+assert "لسه مش شايفك مشترك" in "\n".join(texts()), "checking again while not subscribed must say so"
+MEMBERSHIP["status"] = "member"
+cb("gate:check", MEMBER)
+assert "أهلاً بيك" in "\n".join(texts()), "the menu must open once the member subscribed"
+# a broken check (bot not admin) must never lock anyone out, and must warn the owner
+MEMBERSHIP["broken"] = True
+bot.GATE["members"].clear()
+bot.GATE["warned_at"] = 0.0
+msg("/start", MEMBER)
+assert "فحص الاشتراك واقف" in "\n".join(texts()), "the owner must be warned when the check breaks"
+MEMBERSHIP["broken"] = False
+MEMBERSHIP["status"] = "member"
+bot.GATE["members"].clear()
 
 # --- member: menu, sections, search, card, claim, proof
 msg("/start", MEMBER)

@@ -52,6 +52,15 @@ class PgStore:
         row = self._one("select public.setting(%s) as v", (key,))
         return default if not row or row["v"] is None else row["v"]
 
+    def setting_text(self, key, default=None):
+        row = self._one("select public.setting_text(%s) as v", (key,))
+        return default if not row or row["v"] is None else row["v"]
+
+    def admin_telegram_id(self):
+        return self._one(
+            "select b.telegram_id from public.admins a join public.bot_links b on b.user_id = a.user_id"
+            " order by a.created_at limit 1")
+
     def limits(self):
         return {
             "publish_cost": int(self.setting("publish_cost", 10) or 0),

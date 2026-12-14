@@ -59,6 +59,18 @@ class Store:
             return default
         return default if value is None else value
 
+    def setting_text(self, key, default=None):
+        rows = self._select("app_settings", {"key": "eq.%s" % key, "select": "text_value", "limit": "1"})
+        value = (rows[0].get("text_value") if rows else None) or None
+        return default if not value else value
+
+    def admin_telegram_id(self):
+        rows = self._select("admins", {"select": "profiles(bot_links(telegram_id))", "limit": "1"})
+        try:
+            return rows[0]["profiles"]["bot_links"][0]["telegram_id"]
+        except (KeyError, IndexError, TypeError):
+            return None
+
     def limits(self):
         return {
             "publish_cost": int(self.setting("publish_cost", 10) or 0),

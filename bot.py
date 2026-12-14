@@ -118,6 +118,7 @@ def answer_cb(cb_id, text=None, alert=False):
 
 # ------------------------------------------------------- automatic clawback
 BOT_ID = {"value": None}
+BOT_USERNAME = {"value": "EhalatyaiBot"}
 
 
 def bot_id():
@@ -1459,6 +1460,10 @@ def on_callback(cb):
     if not chat_id:
         answer_cb(cb_id)
         return
+    if ((msg.get("chat") or {}).get("type") or "private") in GROUP_TYPES:
+        answer_cb(cb_id)
+        log.info("callback from a group (%s) ignored", chat_id)
+        return
     load_lang(tg_user)
 
     parts = data.split(":")
@@ -1587,6 +1592,55 @@ def on_callback(cb):
     answer_cb(cb_id)
 
 
+GROUP_TYPES = ("group", "supergroup")
+
+
+def is_group(message):
+    return ((message.get("chat") or {}).get("type") or "private") in GROUP_TYPES
+
+
+BOT_COMMANDS = ("start", "help", "language", "lang", "balance", "invite")
+
+
+def command_for_bot(text):
+    """A slash command that is ours: /start, /start@EhalatyaiBot, but not /ban."""
+    word = (text or "").strip().split()[0] if (text or "").strip() else ""
+    if not word.startswith("/"):
+        return False
+    name, _, target = word[1:].partition("@")
+    if name.lower() not in BOT_COMMANDS:
+        return False
+    if target:
+        return target.lower() == (BOT_USERNAME["value"] or "").lower()
+    return True
+
+
+def mentions_bot(message, text):
+    """True when the message is a command for us or names the bot."""
+    handle = "@" + (BOT_USERNAME["value"] or "").lower()
+    low = (text or "").lower()
+    if handle in low:
+        return True
+    for entity in (message.get("entities") or []):
+        if entity.get("type") == "mention":
+            start, length = entity.get("offset") or 0, entity.get("length") or 0
+            piece = (text or "")[start:start + length].lower()
+            if piece == handle:
+                return True
+        if entity.get("type") == "text_mention":
+            user = (entity.get("user") or {}).get("id")
+            if user and user == BOT_ID["value"]:
+                return True
+    return False
+
+
+def group_short_reply(chat_id):
+    """One short line and a button into the private chat. Never the full menu."""
+    send(chat_id,
+         tr("👋 أنا بوت إحالاتي. كل حاجة بتتعمل في الخاص عشان مفيش رسايل في الجروب."),
+         [[{"text": tr("💬 افتح البوت في الخاص"), "url": "https://t.me/%s?start=group" % BOT_USERNAME["value"]}]])
+
+
 def on_message(message):
     chat_id = (message.get("chat") or {}).get("id")
     tg_user = message.get("from") or {}
@@ -1595,6 +1649,14 @@ def on_message(message):
     if not chat_id:
         return
     load_lang(tg_user)
+    if is_group(message):
+        # Silence in groups: only a command for us or a mention gets one short reply.
+        if command_for_bot(text) or mentions_bot(message, text):
+            log.info("group message in %s from %s -> one short reply", chat_id, tg_user.get("id"))
+            group_short_reply(chat_id)
+        else:
+            log.info("group message in %s from %s -> ignored", chat_id, tg_user.get("id"))
+        return
     log.info("msg from %s @%s: %s", tg_user.get("id"), tg_user.get("username"),
              ((message.get("text") or message.get("caption") or "<photo>").strip()[:60]))
     if not (message.get("text") or "").strip().startswith("/start") and gate_blocks(chat_id, tg_user):
@@ -1614,6 +1676,9 @@ def on_message(message):
     if text.startswith("/start"):
         SESSIONS.pop(chat_id, None)
         handle_start(chat_id, tg_user, text)
+        return
+    if text.startswith("/language") or text.startswith("/lang"):
+        ask_language(chat_id)
         return
     if text.startswith("/help"):
         send(chat_id, tr("الأوامر: /start للقائمة، /balance للرصيد، /invite للينك الإحالة."))
@@ -1641,7 +1706,12 @@ def main():
     global limits
     limits = store.limits()
     me = call("getMe") or {}
+    BOT_ID["value"] = me.get("id")
+    if me.get("username"):
+        BOT_USERNAME["value"] = me["username"]
     log.info("bot started as @%s", me.get("username"))
+    log.info("privacy mode: can_read_all_group_messages=%s (false means Telegram only sends us "
+             "commands and mentions in groups)", me.get("can_read_all_group_messages"))
     offset = None
     while True:
         if deadline and time.time() >= deadline:

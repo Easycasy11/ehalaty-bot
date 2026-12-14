@@ -273,4 +273,6 @@ EN = {
     '🌐 اللغة': '🌐 Language',
     '✅ اتظبطت اللغة.': '✅ Language saved.',
     '✅ <b>الفحص التلقائي بقى شغال على «%s»</b>\n\nالبوت بقى أدمن في القناة/الجروب، فهنفحص المستلمين تلقائيًا ونخصم من أي حد غادر بعد ما ياخد المكافأة.': '✅ <b>The automatic check is now on for «%s»</b>\n\nThe bot is an admin in the channel/group, so we check the members automatically and charge anyone who leaves after taking the reward.',
+    '👋 أنا بوت إحالاتي. كل حاجة بتتعمل في الخاص عشان مفيش رسايل في الجروب.': '👋 I am the Ehalaty bot. Everything happens in a private chat, so I keep groups quiet.',
+    '💬 افتح البوت في الخاص': '💬 Open the bot privately',
 }

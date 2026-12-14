@@ -1044,7 +1044,21 @@ def search_page(chat_id, message_id, page, tg_user):
 
 
 # ---------------------------------------------------------------- publish
-def start_new(chat_id, message_id):
+def start_new(chat_id, message_id, tg_user=None):
+    profile = get_profile(chat_id, tg_user) if tg_user else None
+    if profile:
+        fresh = store.profile(profile["id"]) or profile
+        need = limits.get("publish_cost", 10) + limits.get("min_reward", 0)
+        have = int(fresh.get("points") or 0)
+        if have < need:
+            edit(chat_id, message_id,
+                 "⚠️ <b>رصيدك مش كافي للنشر</b>\n\n"
+                 "أقل إعلان بيكلف <b>%s</b> نقطة (رسوم %s + أقل مكافأة %s).\n"
+                 "المتاح: <b>%s</b> نقطة.\n\n"
+                 "اعمل مهام عند أعضاء تانيين الأول، وبعدين ارجع انشر."
+                 % (need, limits.get("publish_cost", 10), limits.get("min_reward", 0), have),
+                 [[{"text": "📣 قنوات", "callback_data": "list:channel:0"}], back_row()])
+            return
     SESSIONS[chat_id] = {"step": "kind"}
     kb = [[{"text": "📣 قناة", "callback_data": "kind:channel"},
            {"text": "👥 جروب", "callback_data": "kind:group"},
@@ -1062,6 +1076,12 @@ def ask_title(chat_id, message_id, kind):
 def handle_text(chat_id, text, tg_user):
     session = SESSIONS.get(chat_id)
     if not session:
+        if re.fullmatch(r"\d{1,6}", text):
+            send(chat_id, "لو بتحدد <b>عدد الأشخاص</b>، لازم تكون جوّه «➕ انشر إعلان» الأول.\n\n"
+                          "دوس «➕ انشر إعلان» وامشي في الخطوات، أو «🏠 القائمة» لو عايز تشوف الأقسام.",
+                 [[{"text": "➕ انشر إعلان", "callback_data": "new"}],
+                  [{"text": "🏠 القائمة", "callback_data": "menu"}]])
+            return
         send(chat_id, "مش فاهم الرسالة دي 🤔\n\n"
                       "دوس «🏠 القائمة» تحت عشان تشوف الأقسام، أو اكتب /start.",
              [[{"text": "🏠 القائمة", "callback_data": "menu"}]])
@@ -1084,7 +1104,8 @@ def handle_text(chat_id, text, tg_user):
             send(chat_id, "الاسم قصير، اكتبه كامل.")
             return
         session.update(step="ref", title=text[:80])
-        send(chat_id, "🔗 ابعت <b>لينك القناة/الجروب/البوت</b> أو اليوزر (@name):")
+        send(chat_id, "🔗 <b>خطوة 2 من 5 — اللينك</b>\n\n"
+                      "ابعت لينك القناة/الجروب/البوت أو اليوزر (@name):", [[{"text": "إلغاء", "callback_data": "cancel"}]])
         return
 
     if step == "ref":
@@ -1092,7 +1113,8 @@ def handle_text(chat_id, text, tg_user):
             send(chat_id, "اللينك قصير، اكتبه كامل.")
             return
         session.update(step="action", ref=text[:200])
-        send(chat_id, "📝 اكتب <b>المطلوب من العضو</b> (مثال: انضم للقناة واستنى الموافقة):")
+        send(chat_id, "📝 <b>خطوة 3 من 5 — المطلوب</b>\n\n"
+                      "اكتب المطلوب من العضو (مثال: انضم للقناة واستنى الموافقة):", [[{"text": "إلغاء", "callback_data": "cancel"}]])
         return
 
     if step == "action":
@@ -1102,9 +1124,10 @@ def handle_text(chat_id, text, tg_user):
         session.update(step="reward", action=text[:200])
         min_reward = limits.get("min_reward", 0)
         example = max(10, min_reward)
-        send(chat_id, "💎 اكتب <b>مكافأة الإعلان</b> بالنقاط (أقل حاجة %s، مثال: %s).\n"
-                      "النشر بيكلف %s نقطة والمكافأة بتتحجز من رصيدك."
-                      % (min_reward, example, limits.get("publish_cost", 10)))
+        send(chat_id, "💎 <b>خطوة 4 من 5 — المكافأة</b>\n\n"
+                      "اكتب مكافأة الفرد بالنقاط (أقل حاجة %s، مثال: %s).\n"
+                      "النشر بيكلف %s نقطة، والمكافأة بتتحجز من رصيدك بعدد الأشخاص."
+                      % (min_reward, example, limits.get("publish_cost", 10)), [[{"text": "إلغاء", "callback_data": "cancel"}]])
         return
 
     if step == "reward":
@@ -1118,9 +1141,10 @@ def handle_text(chat_id, text, tg_user):
             send(chat_id, "المكافأة لازم تكون بين %s و 100000 نقطة." % min_reward)
             return
         session.update(step="slots", reward=reward)
-        send(chat_id, "👥 <b>عدد الأشخاص المطلوب</b> (من 1 لـ %s).\n\n"
+        send(chat_id, "👥 <b>خطوة 5 من 5 — عدد الأشخاص</b>\n\n"
+                      "اكتب عدد الأشخاص المطلوب (من 1 لـ %s).\n"
                       "الإجمالي اللي هيتخصم = العدد × %s + %s رسوم نشر."
-                      % (MAX_SLOTS, reward, limits.get("publish_cost", 10)))
+                      % (MAX_SLOTS, reward, limits.get("publish_cost", 10)), [[{"text": "إلغاء", "callback_data": "cancel"}]])
         return
 
     if step == "slots":
@@ -1407,7 +1431,7 @@ def on_callback(cb):
         return
     if data == "new":
         answer_cb(cb_id)
-        start_new(chat_id, message_id)
+        start_new(chat_id, message_id, tg_user)
         return
     if head == "kind":
         answer_cb(cb_id)

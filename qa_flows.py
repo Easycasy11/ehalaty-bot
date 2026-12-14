@@ -290,15 +290,27 @@ row = LISTINGS[-1]
 check("4c charged 3 x reward + fee", POINTS["u900001"] == 100 - 40, str(POINTS["u900001"]))
 check("4d hold equals 3 x reward", row["held_points"] == 30, str(row["held_points"]))
 
-# insufficient balance
+# insufficient balance: refused before the flow even starts
 POINTS["u900001"] = 15
 t = cb("new", NEW)
-t = cb("kind:bot", NEW)
+check("4e refused up front when the balance is short", "رصيدك مش كافي للنشر" in t and "المتاح" in t, t[:160])
+check("4f no listing created when short", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
+
+# enough for one place but not for many: refused at the count step
+POINTS["u900001"] = 25
+cb("new", NEW)
+cb("kind:bot", NEW)
 for line in ["بوت QA", "https://t.me/qabot", "جرب البوت", "10"]:
     t = msg(line, NEW)
 t = msg("5", NEW)
-check("4e clear message when the balance is short", "رصيدك مش كافي" in t and "المطلوب" in t and "المتاح" in t, t[:160])
-check("4f no listing created when short", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
+check("4i refused at the count step with required vs available", "رصيدك مش كافي" in t and "المطلوب" in t and "المتاح" in t, t[:200])
+check("4j still no listing after the count refusal", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
+
+# a bare number outside any flow gets a useful answer
+cb("cancel", NEW)
+POINTS["u900001"] = 100
+t = msg("9", NEW)
+check("4k bare number outside a flow is explained", "عدد الأشخاص" in t and "انشر إعلان" in t, t[:160])
 
 # ---------------------------------------------------------------- 2/3) claim + proof + review
 POINTS["u900003"] = 100

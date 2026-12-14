@@ -214,7 +214,7 @@ def clawback_sweep():
 # (gate_channel + gate_enabled) so it can be changed without a deploy, and the
 # website never looks at it.
 GATE = {"handle": None, "enabled": False, "loaded_at": 0.0, "members": {}, "warned_at": 0.0}
-GATE_TTL = 600  # seconds a member's answer is reused before asking Telegram again
+GATE_TTL = 60  # seconds a member's answer is reused before asking Telegram again
 
 
 def gate_config():
@@ -228,6 +228,7 @@ def gate_config():
             log.error("gate settings failed: %s", exc)
             return None
         GATE.update(handle=handle, enabled=bool(enabled and handle), loaded_at=now)
+        log.info("gate settings: channel=%r enabled=%s", handle, GATE["enabled"])
     if not GATE["enabled"]:
         return None
     return GATE["handle"]
@@ -269,6 +270,8 @@ def membership(tg_id, force=False):
     now = time.time()
     cached = GATE["members"].get(tg_id)
     if cached and not force and now - cached[1] < GATE_TTL:
+        log.info("channel gate: user %s in %s -> %s (cached %ss ago)", tg_id, handle,
+                 "ok" if cached[0] else "not subscribed", int(now - cached[1]))
         return cached[0]
     member = call("getChatMember", chat_id=handle, user_id=tg_id)
     if member is None:
@@ -307,9 +310,9 @@ def send_gate(chat_id, message_id=None, again=False):
         send(chat_id, text, kb)
 
 
-def gate_blocks(chat_id, tg_user, message_id=None, force=False):
+def gate_blocks(chat_id, tg_user, message_id=None, force=False, fresh=False):
     """True when the member may not use the bot now (the gate message was sent)."""
-    ok = membership((tg_user or {}).get("id"), force=force)
+    ok = membership((tg_user or {}).get("id"), force=(force or fresh))
     if ok is not False:
         return False
     send_gate(chat_id, message_id, again=force)
@@ -559,7 +562,7 @@ def handle_start(chat_id, tg_user, text):
             status = None
         if status == "ok":
             send(chat_id, "🎁 اتسجلت إحالتك، وأهلاً بيك في إحالاتي.")
-    if gate_blocks(chat_id, tg_user):
+    if gate_blocks(chat_id, tg_user, fresh=True):
         return
     show_menu(chat_id, tg_user)
 
@@ -1378,6 +1381,8 @@ def on_message(message):
     photo = message.get("photo") or []
     if not chat_id:
         return
+    log.info("msg from %s @%s: %s", tg_user.get("id"), tg_user.get("username"),
+             ((message.get("text") or message.get("caption") or "<photo>").strip()[:60]))
     if not (message.get("text") or "").strip().startswith("/start") and gate_blocks(chat_id, tg_user):
         return
     if photo:

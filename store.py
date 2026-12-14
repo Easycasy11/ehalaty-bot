@@ -85,14 +85,17 @@ class Store:
 
     # ---------- people ----------
     def linked_profile(self, tg_id):
-        rows = self._select("bot_links", {"telegram_id": "eq.%s" % tg_id, "select": "user_id,profiles(id,display_name,points,invite_code,is_banned)"})
+        rows = self._select("bot_links", {"telegram_id": "eq.%s" % tg_id, "select": "user_id,profiles(id,display_name,points,invite_code,is_banned,language)"})
         if not rows:
             return None
         return rows[0].get("profiles")
 
     def profile(self, user_id):
-        rows = self._select("profiles", {"id": "eq.%s" % user_id, "select": "id,display_name,points,invite_code,is_banned,telegram_username"})
+        rows = self._select("profiles", {"id": "eq.%s" % user_id, "select": "id,display_name,points,invite_code,is_banned,telegram_username,language"})
         return rows[0] if rows else None
+
+    def set_language(self, user_id, lang):
+        self._request("PATCH", "/rest/v1/profiles?id=eq.%s" % user_id, json={"language": lang})
 
     def _admin_create_user(self, email, password, display_name):
         return self._request("POST", "/auth/v1/admin/users", json={

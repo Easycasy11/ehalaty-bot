@@ -18,6 +18,7 @@ import requests
 from urllib.parse import quote
 
 from store import Store, StoreError
+from i18n import tr, set_lang, current_lang, Labels, LANG_LABEL, LANGS, DEFAULT_LANG
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("ehalaty-bot")
@@ -51,11 +52,14 @@ store = _LazyStore()
 limits = {}
 SESSIONS = {}
 
-TYPE_LABEL = {"channel": "قناة", "group": "جروب", "bot": "بوت"}
+TYPE_LABEL = Labels({"channel": "قناة", "group": "جروب", "bot": "بوت"})
 TYPE_ICON = {"channel": "📣", "group": "👥", "bot": "🤖"}
-STATUS_LABEL = {"active": "شغال", "paused": "موقوف", "completed": "خلص"}
-CLAIM_LABEL = {"pending_review": "مستني صاحب الإعلان (٢٤ ساعة)", "confirmed": "اتقبل ✅", "rejected": "اترفض ❌"}
-AUTO_NOTE = "⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي."
+STATUS_LABEL = Labels({"active": "شغال", "paused": "موقوف", "completed": "خلص"})
+CLAIM_LABEL = Labels({"pending_review": "مستني صاحب الإعلان (٢٤ ساعة)",
+                      "confirmed": "اتقبل ✅", "rejected": "اترفض ❌"})
+def auto_note():
+    """The 24h review notice, in the language of whoever is reading it."""
+    return tr("⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي.")
 
 
 # ---------------------------------------------------------------- telegram io
@@ -143,23 +147,23 @@ def refresh_chat(listing, listing_id=None):
     lid = listing_id or listing.get("listing_id") or listing.get("id")
     handle = chat_handle(listing.get("telegram_ref"))
     if not handle:
-        store.set_chat_status(lid, None, False, "مفيش لينك قناة صالح")
+        store.set_chat_status(lid, None, False, tr("مفيش لينك قناة صالح"))
         return None
     chat = call("getChat", chat_id=handle)
     if not chat or not chat.get("id"):
-        store.set_chat_status(lid, None, False, "مش قادر أوصل للقناة (%s)" % handle)
+        store.set_chat_status(lid, None, False, tr("مش قادر أوصل للقناة (%s)") % handle)
         return None
     cid = chat["id"]
     member = call("getChatMember", chat_id=cid, user_id=bot_id())
     status = (member or {}).get("status")
     if status in ("administrator", "creator"):
-        store.set_chat_status(lid, cid, True, "البوت أدمن في القناة")
+        store.set_chat_status(lid, cid, True, tr("البوت أدمن في القناة"))
         return cid
     note = {
-        "left": "البوت مش عضو في القناة",
-        "kicked": "البوت متطرد من القناة",
-        "member": "البوت عضو بس مش أدمن",
-    }.get(status, "البوت مش عضو أو مش أدمن في القناة")
+        "left": tr("البوت مش عضو في القناة"),
+        "kicked": tr("البوت متطرد من القناة"),
+        "member": tr("البوت عضو بس مش أدمن"),
+    }.get(status, tr("البوت مش عضو أو مش أدمن في القناة"))
     store.set_chat_status(lid, cid, False, note)
     return None
 
@@ -183,13 +187,13 @@ def auto_approve_sweep():
         log.info("auto approve: claim %s on listing %s approved, %s points to the member",
                  row.get("claim_id"), row.get("listing_id"), reward)
         notify(row.get("claimant_id"),
-               "⏰ <b>اتوافق على إثباتك تلقائيًا</b>\n\n"
+               tr("⏰ <b>اتوافق على إثباتك تلقائيًا</b>\n\n"
                "إعلان «%s»: صاحب الإعلان مامراجعش خلال %s ساعة، فالنظام قبل إثباتك "
-               "واتضاف لرصيدك <b>%s نقطة</b>." % (title, hours, reward))
+               "واتضاف لرصيدك <b>%s نقطة</b>.") % (title, hours, reward))
         notify(row.get("owner_id"),
-               "⏰ <b>طلب اتوافق تلقائيًا على «%s»</b>\n\n"
+               tr("⏰ <b>طلب اتوافق تلقائيًا على «%s»</b>\n\n"
                "عدّت %s ساعة من غير مراجعة، فاتوافق على إثبات العضو تلقائيًا "
-               "واتخصم <b>%s نقطة</b> من المبلغ المحجوز." % (title, hours, reward))
+               "واتخصم <b>%s نقطة</b> من المبلغ المحجوز.") % (title, hours, reward))
     return len(rows or [])
 
 
@@ -209,7 +213,7 @@ def clawback_sweep():
         member = call("getChatMember", chat_id=cid, user_id=bot_id())
         status = (member or {}).get("status")
         if status not in ("administrator", "creator"):
-            store.set_chat_status(lid, cid, False, "البوت مش أدمن في القناة دلوقتي")
+            store.set_chat_status(lid, cid, False, tr("البوت مش أدمن في القناة دلوقتي"))
             log.info("clawback: bot is no longer admin on %s", cid)
             continue
         try:
@@ -233,10 +237,10 @@ def clawback_sweep():
                 log.info("auto clawback: %s left, %s points returned to the owner",
                          claim.get("display_name"), amount)
                 notify(listing.get("owner_id"),
-                       "🚫 <b>%s</b> غادر «%s»\n\nاتخصم منه <b>%s نقطة</b> ورجعت لرصيدك تلقائيًا."
-                       % (html.escape(claim.get("display_name") or "عضو"),
+                       tr("🚫 <b>%s</b> غادر «%s»\n\nاتخصم منه <b>%s نقطة</b> ورجعت لرصيدك تلقائيًا.")
+                       % (html.escape(claim.get("display_name") or tr("عضو")),
                           html.escape(listing.get("title") or ""), amount))
-        store.set_chat_status(lid, cid, True, "البوت أدمن في القناة")
+        store.set_chat_status(lid, cid, True, tr("البوت أدمن في القناة"))
     return moved
 
 
@@ -313,10 +317,10 @@ def membership(tg_id, handle, force=False):
     member = call("getChatMember", chat_id=handle, user_id=tg_id)
     if member is None:
         log.warning("channel gate: cannot verify membership in %s (bot not admin?)", handle)
-        warn_owner_once(handle, "⚠️ <b>فحص الاشتراك واقف في قناة</b>\n\n"
+        warn_owner_once(handle, tr("⚠️ <b>فحص الاشتراك واقف في قناة</b>\n\n"
                         "مش قادر أشوف مين مشترك في <code>%s</code>. "
                         "ضيف @EhalatyaiBot أدمن في القناة دي عشان الفحص يشتغل.\n"
-                        "لحد ما تعملها، القناة دي مش بتقفل حد." % html.escape(handle))
+                        "لحد ما تعملها، القناة دي مش بتقفل حد.") % html.escape(handle))
         return None
     status = (member or {}).get("status")
     ok = status in ("member", "administrator", "creator") or (
@@ -341,18 +345,18 @@ def send_gate(chat_id, message_id=None, missing=None, again=False):
              " (re-check)" if again else "")
     lines = ["• %s" % html.escape(gate_link(h) or h) for h in missing]
     if again:
-        text = ("لسه مش شايفك مشترك في:\n%s\n\nاشترك وبعدين دوس «✅ تحققت» تاني."
+        text = (tr("لسه مش شايفك مشترك في:\n%s\n\nاشترك وبعدين دوس «✅ تحققت» تاني.")
                 % "\n".join(lines))
     else:
-        text = ("🔒 <b>خطوة واحدة قبل ما تبدأ</b>\n\n"
+        text = (tr("🔒 <b>خطوة واحدة قبل ما تبدأ</b>\n\n"
                 "عشان تستخدم بوت إحالاتي، لازم تكون مشترك في:\n%s\n\n"
-                "اشترك الأول، وبعدين دوس «✅ تحققت»." % "\n".join(lines))
+                "اشترك الأول، وبعدين دوس «✅ تحققت».") % "\n".join(lines))
     kb = []
     for handle in missing:
         link = gate_link(handle)
         if link:
-            kb.append([{"text": "📣 اشترك: %s" % handle, "url": link}])
-    kb.append([{"text": "✅ تحققت", "callback_data": "gate:check"}])
+            kb.append([{"text": tr("📣 اشترك: %s") % handle, "url": link}])
+    kb.append([{"text": tr("✅ تحققت"), "callback_data": "gate:check"}])
     if message_id:
         edit(chat_id, message_id, text, kb)
     else:
@@ -369,29 +373,43 @@ def gate_blocks(chat_id, tg_user, message_id=None, force=False, fresh=False):
 
 
 # ---------------------------------------------------------------- keyboards
+def language_keyboard():
+    return [[{"text": LANG_LABEL[code], "callback_data": "lang:%s" % code}] for code in LANGS]
+
+
+def ask_language(chat_id, message_id=None):
+    """First contact: the picker is written in all three languages at once."""
+    text = "🌐 <b>اختار اللغة</b>\nChoose your language\nВыбери язык"
+    if message_id:
+        edit(chat_id, message_id, text, language_keyboard())
+    else:
+        send(chat_id, text, language_keyboard())
+
+
 def main_menu():
     return [
-        [{"text": "📣 قنوات", "callback_data": "list:channel:0"},
-         {"text": "👥 جروبات", "callback_data": "list:group:0"},
-         {"text": "🤖 بوتات", "callback_data": "list:bot:0"}],
-        [{"text": "➕ انشر إعلان", "callback_data": "new"}],
-        [{"text": "💰 رصيدي", "callback_data": "balance"},
-         {"text": "🔗 لينك الإحالة", "callback_data": "invite"}],
-        [{"text": "🌐 الموقع", "url": SITE}],
+        [{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"},
+         {"text": tr("👥 جروبات"), "callback_data": "list:group:0"},
+         {"text": tr("🤖 بوتات"), "callback_data": "list:bot:0"}],
+        [{"text": tr("➕ انشر إعلان"), "callback_data": "new"}],
+        [{"text": tr("💰 رصيدي"), "callback_data": "balance"},
+         {"text": tr("🔗 لينك الإحالة"), "callback_data": "invite"}],
+        [{"text": tr("🌐 الموقع"), "url": SITE},
+         {"text": tr("🌐 اللغة"), "callback_data": "lang"}],
     ]
 
 
 def back_row():
-    return [{"text": "🏠 القائمة", "callback_data": "menu"}]
+    return [{"text": tr("🏠 القائمة"), "callback_data": "menu"}]
 
 
 def pager(kind, page, pages, prefix="list"):
     row = []
     if page > 0:
-        row.append({"text": "⬅️ السابق", "callback_data": "%s:%s:%s" % (prefix, kind, page - 1)})
-    row.append({"text": "صفحة %s من %s" % (page + 1, pages), "callback_data": "noop"})
+        row.append({"text": tr("⬅️ السابق"), "callback_data": "%s:%s:%s" % (prefix, kind, page - 1)})
+    row.append({"text": tr("صفحة %s من %s") % (page + 1, pages), "callback_data": "noop"})
     if page + 1 < pages:
-        row.append({"text": "التالي ➡️", "callback_data": "%s:%s:%s" % (prefix, kind, page + 1)})
+        row.append({"text": tr("التالي ➡️"), "callback_data": "%s:%s:%s" % (prefix, kind, page + 1)})
     return row
 
 
@@ -399,11 +417,11 @@ def pager(kind, page, pages, prefix="list"):
 def welcome(profile):
     pts = profile.get("points", 0)
     return (
-        "أهلاً بيك في <b>إحالاتي</b> 🤝\n"
+        tr("أهلاً بيك في <b>إحالاتي</b> 🤝\n"
         "منصة تبادل إحالات: انشر إعلان قناتك أو جروبك أو بوتك، واعمل مهام الأعضاء التانيين واجمع نقاط.\n\n"
         "رصيدك: <b>%s</b> نقطة\n"
         "النشر بيكلف %s نقطة، والمكافأة بتتحجز من رصيدك.\n\n"
-        "اختار من القايمة تحت 👇" % (pts, limits.get("publish_cost", 10))
+        "اختار من القايمة تحت 👇") % (pts, limits.get("publish_cost", 10))
     )
 
 
@@ -418,14 +436,14 @@ def slots_left(row):
 
 
 def listing_block(row, index, me=None):
-    mine = " 👤 <b>(إعلانك)</b>" if me and row.get("owner_id") == me else ""
+    mine = tr(" 👤 <b>(إعلانك)</b>") if me and row.get("owner_id") == me else ""
     left, total = slots_left(row)
-    slots_line = ("\n👥 متبقي <b>%s</b> من <b>%s</b>" % (left, total)) if total > 1 else ""
+    slots_line = (tr("\n👥 متبقي <b>%s</b> من <b>%s</b>") % (left, total)) if total > 1 else ""
     return (
-        "%s <b>%s</b>%s · %s نقطة\n"
+        tr("%s <b>%s</b>%s · %s نقطة\n"
         "<i>%s</i>\n"
         "المطلوب: %s\n"
-        "اللينك: https://t.me/%s%s"
+        "اللينك: https://t.me/%s%s")
         % (TYPE_ICON.get(row.get("type"), "•"), html.escape(row.get("title") or ""),
            mine, row.get("reward_points", 0), TYPE_LABEL.get(row.get("type"), ""),
            html.escape(row.get("required_action") or ""), ref_short(row.get("telegram_ref")),
@@ -436,38 +454,51 @@ def listing_block(row, index, me=None):
 def section_text(kind, rows, total, q=None, page=0, me=None):
     label = TYPE_LABEL.get(kind, "")
     if q:
-        head = "🔎 <b>نتايج البحث</b> في %s عن «%s»\nعدد النتايج: %s\n" % (label, html.escape(q), total)
+        head = tr("🔎 <b>نتايج البحث</b> في %s عن «%s»\nعدد النتايج: %s\n") % (label, html.escape(q), total)
     else:
-        head = "%s <b>%s</b>\nعدد الإعلانات الشغالة: %s\n" % (TYPE_ICON.get(kind, "•"), label, total)
+        head = tr("%s <b>%s</b>\nعدد الإعلانات الشغالة: %s\n") % (TYPE_ICON.get(kind, "•"), label, total)
     if not rows:
-        extra = "مفيش نتايج بالاسم ده. جرّب كلمة تانية." if q else \
-            "مفيش إعلانات في القسم ده لسه. تقدر تنشر إعلانك انت الأول 👇"
+        extra = tr("مفيش نتايج بالاسم ده. جرّب كلمة تانية.") if q else \
+            tr("مفيش إعلانات في القسم ده لسه. تقدر تنشر إعلانك انت الأول 👇")
         return head + "\n" + extra
     body = "\n\n".join(listing_block(r, i, me) for i, r in enumerate(rows))
-    return head + "\n" + body + "\n\n👇 دوس على الإعلان اللي عايز تعمله."
+    return head + "\n" + body + tr("\n\n👇 دوس على الإعلان اللي عايز تعمله.")
 
 
 def section_keyboard(kind, rows, page, pages, prefix="list", me=None):
     kb = []
     for row in rows:
         mark = "👤 " if me and row.get("owner_id") == me else "✅ "
-        kb.append([{"text": "%s%s · %s نقطة" % (mark, (row.get("title") or "")[:28], row.get("reward_points", 0)),
+        kb.append([{"text": tr("%s%s · %s نقطة") % (mark, (row.get("title") or "")[:28], row.get("reward_points", 0)),
                     "callback_data": "card:%s" % row["id"]}])
     if pages > 1:
         kb.append(pager(kind, page, pages, prefix))
-    kb.append([{"text": "🔎 بحث في %s" % TYPE_LABEL.get(kind, ""), "callback_data": "sfind:%s" % kind}])
-    kb.append([{"text": "➕ انشر إعلان", "callback_data": "new"},
-               {"text": "🏠 القائمة", "callback_data": "menu"}])
+    kb.append([{"text": tr("🔎 بحث في %s") % TYPE_LABEL.get(kind, ""), "callback_data": "sfind:%s" % kind}])
+    kb.append([{"text": tr("➕ انشر إعلان"), "callback_data": "new"},
+               {"text": tr("🏠 القائمة"), "callback_data": "menu"}])
     return kb
 
 
 # ---------------------------------------------------------------- flows: menu
+def load_lang(tg_user):
+    """Set the reply language for this member before any text is built."""
+    try:
+        prof = store.linked_profile((tg_user or {}).get("id"))
+    except StoreError as exc:
+        log.error("linked_profile failed while loading the language: %s", exc)
+        prof = None
+    set_lang((prof or {}).get("language"))
+    return (prof or {}).get("language")
+
+
 def get_profile(chat_id, tg_user):
     try:
-        return store.ensure_user(tg_user["id"], tg_user.get("username"), tg_user.get("first_name"))
+        profile = store.ensure_user(tg_user["id"], tg_user.get("username"), tg_user.get("first_name"))
+        set_lang(profile.get("language"))
+        return profile
     except StoreError as exc:
         log.error("ensure_user failed: %s", exc)
-        send(chat_id, "حصلت مشكلة في فتح حسابك. جرّب تاني بعد شوية.")
+        send(chat_id, tr("حصلت مشكلة في فتح حسابك. جرّب تاني بعد شوية."))
         return None
 
 
@@ -493,7 +524,7 @@ def show_section(chat_id, message_id, kind, tg_user, page=0, q=None):
         total = store.listings_total(kind=kind, q=q, )
     except StoreError as exc:
         log.error("listings_page failed: %s", exc)
-        edit(chat_id, message_id, "مش قادر أجيب الإعلانات دلوقتي. جرّب تاني.", [back_row()])
+        edit(chat_id, message_id, tr("مش قادر أجيب الإعلانات دلوقتي. جرّب تاني."), [back_row()])
         return
     pages = max(1, (total + PAGE - 1) // PAGE)
     if page >= pages:
@@ -514,7 +545,7 @@ def show_card(chat_id, message_id, listing_id, tg_user):
         log.error("listing failed: %s", exc)
         row = None
     if not row:
-        edit(chat_id, message_id, "الإعلان ده مش موجود خلاص.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش موجود خلاص."), [back_row()])
         return
     kind = row.get("type")
     mine = row.get("owner_id") == profile["id"]
@@ -525,22 +556,22 @@ def show_card(chat_id, message_id, listing_id, tg_user):
         pass
     text = listing_block(row, 0) + "\n\n"
     if row.get("status") != "active":
-        text += "⚠️ الإعلان ده %s دلوقتي." % STATUS_LABEL.get(row.get("status"), row.get("status"))
+        text += tr("⚠️ الإعلان ده %s دلوقتي.") % STATUS_LABEL.get(row.get("status"), row.get("status"))
     elif mine:
-        text += "ده إعلانك انت، مش هتقدر تستلم مكافأته."
+        text += tr("ده إعلانك انت، مش هتقدر تستلم مكافأته.")
     elif claimed:
-        text += "📨 انت بعت إثبات على الإعلان ده قبل كده، استنى صاحب الإعلان."
+        text += tr("📨 انت بعت إثبات على الإعلان ده قبل كده، استنى صاحب الإعلان.")
     else:
-        text += "لو عملت اللي مطلوب، دوس «✅ تم» وابعت الإثبات.\n\n" + AUTO_NOTE
+        text += tr("لو عملت اللي مطلوب، دوس «✅ تم» وابعت الإثبات.\n\n") + auto_note()
     kb = []
     ref = (row.get("telegram_ref") or "").strip()
     url = ref if ref.startswith("http") else "https://t.me/" + ref.lstrip("@")
-    kb.append([{"text": "🔗 افتح اللينك", "url": url}])
+    kb.append([{"text": tr("🔗 افتح اللينك"), "url": url}])
     if row.get("status") == "active" and not mine and not claimed:
-        kb.append([{"text": "✅ تم — هبعت الإثبات", "callback_data": "claim:%s" % listing_id}])
+        kb.append([{"text": tr("✅ تم — هبعت الإثبات"), "callback_data": "claim:%s" % listing_id}])
     if mine:
-        kb.append([{"text": "⚙️ إدارة الإعلان", "callback_data": "manage:%s" % listing_id}])
-    kb.append([{"text": "🔙 رجوع للقسم", "callback_data": "list:%s:0" % kind}])
+        kb.append([{"text": tr("⚙️ إدارة الإعلان"), "callback_data": "manage:%s" % listing_id}])
+    kb.append([{"text": tr("🔙 رجوع للقسم"), "callback_data": "list:%s:0" % kind}])
     edit(chat_id, message_id, text, kb)
 
 
@@ -555,43 +586,43 @@ def show_balance(chat_id, message_id, tg_user):
     except StoreError:
         mine, pending = [], []
     active = [m for m in mine if m.get("status") == "active"]
-    text = ("💰 <b>رصيدك: %s نقطة</b>\n\n"
-            "إعلاناتك الشغالة: %s\n" % (fresh.get("points", 0), len(active)))
+    text = (tr("💰 <b>رصيدك: %s نقطة</b>\n\n"
+            "إعلاناتك الشغالة: %s\n") % (fresh.get("points", 0), len(active)))
     if mine:
         text += "\n" + "\n".join(
-            "%s %s · %s نقطة · %s" % (TYPE_ICON.get(m.get("type"), "•"), html.escape(m.get("title") or ""),
+            tr("%s %s · %s نقطة · %s") % (TYPE_ICON.get(m.get("type"), "•"), html.escape(m.get("title") or ""),
                                       m.get("reward_points", 0), STATUS_LABEL.get(m.get("status"), m.get("status")))
             for m in mine[:8]
         )
     else:
-        text += "\nمفيش إعلانات ليك لسه."
+        text += tr("\nمفيش إعلانات ليك لسه.")
     if pending:
-        text += "\n\n📥 عندك <b>%s</b> إثبات مستني موافقتك." % len(pending)
+        text += tr("\n\n📥 عندك <b>%s</b> إثبات مستني موافقتك.") % len(pending)
     kb = []
     if pending:
-        kb.append([{"text": "📥 الطلبات المستنية (%s)" % len(pending), "callback_data": "inbox"}])
-    kb.append([{"text": "🧾 مطالباتي", "callback_data": "myclaims"}])
+        kb.append([{"text": tr("📥 الطلبات المستنية (%s)") % len(pending), "callback_data": "inbox"}])
+    kb.append([{"text": tr("🧾 مطالباتي"), "callback_data": "myclaims"}])
     for m in mine[:5]:
         kb.append([{"text": "⚙️ %s" % (m.get("title") or "")[:30], "callback_data": "manage:%s" % m["id"]}])
-    kb.append([{"text": "➕ انشر إعلان", "callback_data": "new"}])
+    kb.append([{"text": tr("➕ انشر إعلان"), "callback_data": "new"}])
     kb.append(back_row())
     edit(chat_id, message_id, text, kb)
 
 
 def invite_keyboard(link):
     share = "https://t.me/share/url?url=%s&text=%s" % (
-        quote(link, safe=""), quote("انضم لبوت إحالاتي وسجّل من اللينك ده", safe=""))
-    return [[{"text": "📤 شارك اللينك", "url": share}],
-            [{"text": "🌐 افتح الموقع", "url": SITE}], back_row()]
+        quote(link, safe=""), quote(tr("انضم لبوت إحالاتي وسجّل من اللينك ده"), safe=""))
+    return [[{"text": tr("📤 شارك اللينك"), "url": share}],
+            [{"text": tr("🌐 افتح الموقع"), "url": SITE}], back_row()]
 
 
 def invite_text(profile):
     link = store.invite_link(profile.get("invite_code"))
     cap = limits.get("referral_cap", 0)
-    limit_line = ("من غير حد أقصى لعدد الدعوات، وكل حساب بيتحسب مرة واحدة بس." if not cap
-                  else "بحد أقصى %s دعوة في اليوم، وكل حساب بيتحسب مرة واحدة بس." % cap)
-    return ("🔗 <b>لينك الإحالة بتاعك</b>\n\n<code>%s</code>\n\n"
-            "أي حد يفتح اللينك ده ويسجّل في البوت، تاخد <b>%s نقطة</b>.\n%s"
+    limit_line = (tr("من غير حد أقصى لعدد الدعوات، وكل حساب بيتحسب مرة واحدة بس.") if not cap
+                  else tr("بحد أقصى %s دعوة في اليوم، وكل حساب بيتحسب مرة واحدة بس.") % cap)
+    return (tr("🔗 <b>لينك الإحالة بتاعك</b>\n\n<code>%s</code>\n\n"
+            "أي حد يفتح اللينك ده ويسجّل في البوت، تاخد <b>%s نقطة</b>.\n%s")
             % (html.escape(link), limits.get("referral_bonus", 0), limit_line))
 
 
@@ -621,7 +652,10 @@ def handle_start(chat_id, tg_user, text):
             log.error("attribute_referral failed: %s", exc)
             status = None
         if status == "ok":
-            send(chat_id, "🎁 اتسجلت إحالتك، وأهلاً بيك في إحالاتي.")
+            send(chat_id, tr("🎁 اتسجلت إحالتك، وأهلاً بيك في إحالاتي."))
+    if not profile.get("language"):
+        ask_language(chat_id)
+        return
     if gate_blocks(chat_id, tg_user, fresh=True):
         return
     show_menu(chat_id, tg_user)
@@ -638,26 +672,26 @@ def start_claim(chat_id, message_id, listing_id, tg_user):
     except StoreError:
         row = None
     if not row:
-        edit(chat_id, message_id, "الإعلان ده مش موجود خلاص.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش موجود خلاص."), [back_row()])
         return
     if row.get("owner_id") == profile["id"]:
-        edit(chat_id, message_id, "ده إعلانك انت.", [back_row()])
+        edit(chat_id, message_id, tr("ده إعلانك انت."), [back_row()])
         return
     if row.get("status") != "active":
-        edit(chat_id, message_id, "الإعلان ده %s دلوقتي." % STATUS_LABEL.get(row.get("status"), ""), [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده %s دلوقتي.") % STATUS_LABEL.get(row.get("status"), ""), [back_row()])
         return
     if store.has_claim(profile["id"], listing_id):
-        edit(chat_id, message_id, "انت بعت إثبات على الإعلان ده قبل كده.", [back_row()])
+        edit(chat_id, message_id, tr("انت بعت إثبات على الإعلان ده قبل كده."), [back_row()])
         return
     SESSIONS[chat_id] = {"step": "proof", "listing_id": listing_id}
     send(chat_id,
-         "📝 <b>ابعت الإثبات</b> على «%s»\n\n"
+         tr("📝 <b>ابعت الإثبات</b> على «%s»\n\n"
          "اكتب اللي عملته (مثال: انضميت باسم @username واستنيت الموافقة)، أو ابعت لينك، "
          "أو ابعت صورة سكرين شوت.\n\n"
          "أول ما تبعت، صاحب الإعلان هيوصله إشعار ويوافق أو يرفض.\n\n"
-         "⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي."
+         "⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي.")
          % html.escape(row.get("title") or ""),
-         [[{"text": "إلغاء", "callback_data": "cancel"}]])
+         [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
 
 
 def submit_proof(chat_id, tg_user, text, photo_file_id=None):
@@ -674,11 +708,11 @@ def submit_proof(chat_id, tg_user, text, photo_file_id=None):
     if photo_file_id:
         image = "tg:%s" % photo_file_id
         if not proof:
-            proof = "صورة إثبات مبعوتة على تيليجرام"
+            proof = tr("صورة إثبات مبعوتة على تيليجرام")
         else:
-            proof = proof + " (ومعاها صورة)"
+            proof = proof + tr(" (ومعاها صورة)")
     if len(proof) < 2:
-        send(chat_id, "اكتب الإثبات أو ابعت صورة، لو سمحت.")
+        send(chat_id, tr("اكتب الإثبات أو ابعت صورة، لو سمحت."))
         return True
     try:
         claim = store.create_claim(profile["id"], listing_id, proof[:1000], image)
@@ -686,24 +720,24 @@ def submit_proof(chat_id, tg_user, text, photo_file_id=None):
         log.error("create_claim failed: %s", exc)
         msg = str(exc)
         if "already claimed" in msg:
-            hint = "انت بعت إثبات على الإعلان ده قبل كده."
+            hint = tr("انت بعت إثبات على الإعلان ده قبل كده.")
         elif "listing not active" in msg:
-            hint = "الإعلان ده اتقفل خلاص."
+            hint = tr("الإعلان ده اتقفل خلاص.")
         elif "listing is full" in msg:
-            hint = "الإعلان ده خلص، عدد الأشخاص المطلوب اتكمل خلاص."
+            hint = tr("الإعلان ده خلص، عدد الأشخاص المطلوب اتكمل خلاص.")
         elif "own listing" in msg:
-            hint = "ده إعلانك انت."
+            hint = tr("ده إعلانك انت.")
         elif "banned" in msg:
-            hint = "حسابك موقوف، كلّم مسؤول الموقع."
+            hint = tr("حسابك موقوف، كلّم مسؤول الموقع.")
         else:
-            hint = "مش قادر أسجل الإثبات دلوقتي. جرّب تاني."
+            hint = tr("مش قادر أسجل الإثبات دلوقتي. جرّب تاني.")
         send(chat_id, "⚠️ " + hint, [back_row()])
         SESSIONS.pop(chat_id, None)
         return True
     SESSIONS.pop(chat_id, None)
-    send(chat_id, "✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. "
-                  "ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتتحول لك.",
-         [{"text": "💰 رصيدي", "callback_data": "balance"}, back_row()])
+    send(chat_id, tr("✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. "
+                  "ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتتحول لك."),
+         [{"text": tr("💰 رصيدي"), "callback_data": "balance"}, back_row()])
     notify_new_claim(claim, profile)
     return True
 
@@ -720,7 +754,14 @@ def notify(user_id, text, keyboard=None, photo=None):
     if not tg:
         log.info("notify: profile %s has no Telegram link, nothing sent", user_id)
         return False
+    previous = current_lang()
+    try:
+        recipient = store.profile(user_id) or {}
+        set_lang(recipient.get("language"))
+    except StoreError as exc:
+        log.error("notify: could not read the recipient's language: %s", exc)
     result = send_photo(tg, photo, text, keyboard) if photo else send(tg, text, keyboard)
+    set_lang(previous)
     if not result:
         log.warning("notify: sending to %s (profile %s) failed", tg, user_id)
         return False
@@ -735,17 +776,17 @@ def notify_new_claim(claim, profile):
         listing = None
     if not listing:
         return
-    name = html.escape(profile.get("display_name") or "عضو")
-    caption = ("📥 <b>إثبات جديد على «%s»</b>\n\n"
+    name = html.escape(profile.get("display_name") or tr("عضو"))
+    caption = (tr("📥 <b>إثبات جديد على «%s»</b>\n\n"
                "من: <b>%s</b>\n"
                "الإثبات: %s\n\n"
                "المكافأة: %s نقطة (محجوزة بالفعل).\n"
-               "لو الإثبات صح، وافق والنقاط هتتحول له على طول."
+               "لو الإثبات صح، وافق والنقاط هتتحول له على طول.")
                % (html.escape(listing.get("title") or ""), name,
                   html.escape((claim.get("proof_text") or "")[:600]),
                   listing.get("reward_points", 0)))
-    kb = [[{"text": "✅ موافقة", "callback_data": "rvok:%s" % claim["id"]},
-           {"text": "❌ رفض", "callback_data": "rvno:%s" % claim["id"]}]]
+    kb = [[{"text": tr("✅ موافقة"), "callback_data": "rvok:%s" % claim["id"]},
+           {"text": tr("❌ رفض"), "callback_data": "rvno:%s" % claim["id"]}]]
     image = claim.get("proof_image_path") or ""
     delivered = notify(listing.get("owner_id"), caption, kb,
                        photo=image[3:] if image.startswith("tg:") else None)
@@ -754,8 +795,8 @@ def notify_new_claim(claim, profile):
     if not delivered:
         tg = store.telegram_id_for(profile["id"])
         if tg:
-            send(tg, "ℹ️ اتسجل إثباتك، بس صاحب الإعلان مش متوصل بالبوت دلوقتي فمش هيوصله إشعار — "
-                     "الطلب ظاهر له على الموقع وهيتراجع من هناك.")
+            send(tg, tr("ℹ️ اتسجل إثباتك، بس صاحب الإعلان مش متوصل بالبوت دلوقتي فمش هيوصله إشعار — "
+                     "الطلب ظاهر له على الموقع وهيتراجع من هناك."))
 
 
 def show_inbox(chat_id, message_id, tg_user):
@@ -769,17 +810,17 @@ def show_inbox(chat_id, message_id, tg_user):
         log.error("pending_claims failed: %s", exc)
         rows = []
     if not rows:
-        edit(chat_id, message_id, "📥 مفيش إثباتات مستنية منك دلوقتي.", [[{"text": "🔙 رصيدي", "callback_data": "balance"}]])
+        edit(chat_id, message_id, tr("📥 مفيش إثباتات مستنية منك دلوقتي."), [[{"text": tr("🔙 رصيدي"), "callback_data": "balance"}]])
         return
     lines, kb = [], []
     for r in rows:
-        lines.append("• <b>%s</b> على «%s» · %s نقطة\n   %s"
-                     % (html.escape(r.get("display_name") or "عضو"), html.escape(r.get("title") or ""),
+        lines.append(tr("• <b>%s</b> على «%s» · %s نقطة\n   %s")
+                     % (html.escape(r.get("display_name") or tr("عضو")), html.escape(r.get("title") or ""),
                         r.get("reward_points", 0), html.escape((r.get("proof_text") or "")[:160])))
         kb.append([{"text": "✅ %s" % (r.get("display_name") or "")[:20], "callback_data": "rvok:%s" % r["id"]},
                    {"text": "❌", "callback_data": "rvno:%s" % r["id"]}])
-    kb.append([{"text": "🔙 رصيدي", "callback_data": "balance"}])
-    edit(chat_id, message_id, "📥 <b>الطلبات المستنية</b>\n\n" + "\n\n".join(lines), kb)
+    kb.append([{"text": tr("🔙 رصيدي"), "callback_data": "balance"}])
+    edit(chat_id, message_id, tr("📥 <b>الطلبات المستنية</b>\n\n") + "\n\n".join(lines), kb)
 
 
 def review(chat_id, message_id, claim_id, tg_user, approve):
@@ -792,29 +833,29 @@ def review(chat_id, message_id, claim_id, tg_user, approve):
         log.error("claim failed: %s", exc)
         claim = None
     if not claim or claim.get("owner_id") != profile["id"]:
-        edit(chat_id, message_id, "الطلب ده مش على إعلانك.", [back_row()])
+        edit(chat_id, message_id, tr("الطلب ده مش على إعلانك."), [back_row()])
         return
     if claim.get("status") != "pending_review":
-        edit(chat_id, message_id, "الطلب ده اتحسم قبل كده (%s)." % CLAIM_LABEL.get(claim.get("status"), ""),
+        edit(chat_id, message_id, tr("الطلب ده اتحسم قبل كده (%s).") % CLAIM_LABEL.get(claim.get("status"), ""),
              [back_row()])
         return
-    name = html.escape(claim.get("display_name") or "العضو")
+    name = html.escape(claim.get("display_name") or tr("العضو"))
     title = html.escape(claim.get("title") or "")
     if not approve:
         try:
-            store.reject_claim(claim_id, profile["id"], "اترفض من صاحب الإعلان")
+            store.reject_claim(claim_id, profile["id"], tr("اترفض من صاحب الإعلان"))
         except StoreError as exc:
             log.error("reject_claim failed: %s", exc)
-            edit(chat_id, message_id, "⚠️ مش قادر أرفض الطلب دلوقتي. جرّب تاني.", [back_row()])
+            edit(chat_id, message_id, tr("⚠️ مش قادر أرفض الطلب دلوقتي. جرّب تاني."), [back_row()])
             return
         edit(chat_id, message_id,
-             "❌ <b>رفضت إثبات %s</b> على «%s»\n\n"
+             tr("❌ <b>رفضت إثبات %s</b> على «%s»\n\n"
              "المكافأة لسه محجوزة على الإعلان، ولسه ممكن عضو تاني يستلمها. "
-             "لو عايز ترجّع النقاط لرصيدك، امسح الإعلان من «رصيدي»."
-             % (name, title), [[{"text": "🔙 رصيدي", "callback_data": "balance"}]])
+             "لو عايز ترجّع النقاط لرصيدك، امسح الإعلان من «رصيدي».")
+             % (name, title), [[{"text": tr("🔙 رصيدي"), "callback_data": "balance"}]])
         notify(claim["claimant_id"],
-               "❌ <b>اترفض إثباتك</b> على «%s»\n\nلو شايف إن ده غلط، كلّم صاحب الإعلان." % title,
-               [{"text": "🧾 مطالباتي", "callback_data": "myclaims"}])
+               tr("❌ <b>اترفض إثباتك</b> على «%s»\n\nلو شايف إن ده غلط، كلّم صاحب الإعلان.") % title,
+               [{"text": tr("🧾 مطالباتي"), "callback_data": "myclaims"}])
         return
     try:
         store.approve_claim(claim_id, profile["id"])
@@ -822,23 +863,23 @@ def review(chat_id, message_id, claim_id, tg_user, approve):
         log.error("approve_claim failed: %s", exc)
         msg = str(exc)
         if "reward not held" in msg:
-            hint = "المكافأة مش محجوزة على الإعلان ده، فمش هينفع أحوّلها."
+            hint = tr("المكافأة مش محجوزة على الإعلان ده، فمش هينفع أحوّلها.")
         elif "owner balance" in msg:
-            hint = "رصيدك مش كافي لتغطية المكافأة."
+            hint = tr("رصيدك مش كافي لتغطية المكافأة.")
         else:
-            hint = "مش قادر أوافق على الطلب دلوقتي. جرّب تاني."
+            hint = tr("مش قادر أوافق على الطلب دلوقتي. جرّب تاني.")
         edit(chat_id, message_id, "⚠️ " + hint, [back_row()])
         return
     reward = claim.get("reward_points") or 0
     fresh = store.profile(profile["id"]) or profile
     edit(chat_id, message_id,
-         "✅ <b>وافقت على إثبات %s</b> على «%s»\n\n"
-         "اتحول <b>%s نقطة</b> من رصيدك المحجوز ليه.\nرصيدك دلوقتي: <b>%s</b> نقطة"
+         tr("✅ <b>وافقت على إثبات %s</b> على «%s»\n\n"
+         "اتحول <b>%s نقطة</b> من رصيدك المحجوز ليه.\nرصيدك دلوقتي: <b>%s</b> نقطة")
          % (name, title, reward, fresh.get("points", 0)),
-         [[{"text": "📥 المستني", "callback_data": "inbox"}, {"text": "🔙 رصيدي", "callback_data": "balance"}]])
+         [[{"text": tr("📥 المستني"), "callback_data": "inbox"}, {"text": tr("🔙 رصيدي"), "callback_data": "balance"}]])
     notify(claim["claimant_id"],
-           "🎉 <b>اتقبل إثباتك</b> على «%s»\n\nاتضاف لرصيدك <b>%s نقطة</b>." % (title, reward),
-           [{"text": "💰 رصيدي", "callback_data": "balance"}])
+           tr("🎉 <b>اتقبل إثباتك</b> على «%s»\n\nاتضاف لرصيدك <b>%s نقطة</b>.") % (title, reward),
+           [{"text": tr("💰 رصيدي"), "callback_data": "balance"}])
 
 
 def show_my_claims(chat_id, message_id, tg_user):
@@ -852,16 +893,16 @@ def show_my_claims(chat_id, message_id, tg_user):
         rows = []
     if not rows:
         edit(chat_id, message_id,
-             "🧾 لسه مابعتش أي إثبات.\n\nافتح قسم، اختار إعلان، وابعت إثباتك.",
-             [[{"text": "📣 قنوات", "callback_data": "list:channel:0"}], back_row()])
+             tr("🧾 لسه مابعتش أي إثبات.\n\nافتح قسم، اختار إعلان، وابعت إثباتك."),
+             [[{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"}], back_row()])
         return
     lines = []
     for r in rows[:12]:
-        lines.append("• %s — <b>%s</b>\n   %s · %s نقطة"
+        lines.append(tr("• %s — <b>%s</b>\n   %s · %s نقطة")
                      % (html.escape(r.get("title") or ""), CLAIM_LABEL.get(r.get("status"), r.get("status")),
                         TYPE_LABEL.get(r.get("type"), ""), r.get("reward_points", 0)))
-    edit(chat_id, message_id, "🧾 <b>مطالباتي</b>\n\n" + "\n\n".join(lines),
-         [[{"text": "🔙 رصيدي", "callback_data": "balance"}], back_row()])
+    edit(chat_id, message_id, tr("🧾 <b>مطالباتي</b>\n\n") + "\n\n".join(lines),
+         [[{"text": tr("🔙 رصيدي"), "callback_data": "balance"}], back_row()])
 
 
 # ---------------------------------------------------------------- owner edits
@@ -874,36 +915,36 @@ def show_manage(chat_id, message_id, listing_id, tg_user):
     except StoreError:
         row = None
     if not row or row.get("owner_id") != profile["id"]:
-        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش بتاعك."), [back_row()])
         return
-    text = ("⚙️ <b>%s</b>\n\n"
+    text = (tr("⚙️ <b>%s</b>\n\n"
             "النوع: %s\nالحالة: %s\nالمكافأة: %s نقطة (مش قابلة للتعديل)\n"
-            "المحجوز على الإعلان: %s نقطة\nاللينك: %s\n\nالمطلوب: %s"
+            "المحجوز على الإعلان: %s نقطة\nاللينك: %s\n\nالمطلوب: %s")
             % (html.escape(row.get("title") or ""), TYPE_LABEL.get(row.get("type"), ""),
                STATUS_LABEL.get(row.get("status"), row.get("status")), row.get("reward_points", 0),
                row.get("held_points", 0), html.escape(row.get("telegram_ref") or ""),
                html.escape(row.get("required_action") or "")))
-    kb = [[{"text": "✏️ تعديل الاسم", "callback_data": "medit:%s:title" % listing_id},
-           {"text": "📝 تعديل الوصف", "callback_data": "medit:%s:action" % listing_id}],
-          [{"text": "🔗 تعديل اللينك", "callback_data": "medit:%s:ref" % listing_id}]]
+    kb = [[{"text": tr("✏️ تعديل الاسم"), "callback_data": "medit:%s:title" % listing_id},
+           {"text": tr("📝 تعديل الوصف"), "callback_data": "medit:%s:action" % listing_id}],
+          [{"text": tr("🔗 تعديل اللينك"), "callback_data": "medit:%s:ref" % listing_id}]]
     if row.get("status") in ("active", "paused") and not row.get("is_permanent"):
         if row.get("status") == "active":
-            kb.append([{"text": "⏸️ إيقاف مؤقت", "callback_data": "mtoggle:%s" % listing_id}])
+            kb.append([{"text": tr("⏸️ إيقاف مؤقت"), "callback_data": "mtoggle:%s" % listing_id}])
         else:
-            kb.append([{"text": "▶️ تشغيل تاني", "callback_data": "mtoggle:%s" % listing_id}])
-    kb.append([{"text": "👥 المستلمون", "callback_data": "recv:%s" % listing_id}])
+            kb.append([{"text": tr("▶️ تشغيل تاني"), "callback_data": "mtoggle:%s" % listing_id}])
+    kb.append([{"text": tr("👥 المستلمون"), "callback_data": "recv:%s" % listing_id}])
     if row.get("is_permanent"):
-        text += "\n\n🔒 ده إعلان دائم، مش بيتوقف ولا بيتمسح."
+        text += tr("\n\n🔒 ده إعلان دائم، مش بيتوقف ولا بيتمسح.")
     elif row.get("status") != "completed":
-        kb.append([{"text": "🗑️ حذف الإعلان", "callback_data": "mdel:%s" % listing_id}])
-    kb.append([{"text": "🔙 رصيدي", "callback_data": "balance"}])
+        kb.append([{"text": tr("🗑️ حذف الإعلان"), "callback_data": "mdel:%s" % listing_id}])
+    kb.append([{"text": tr("🔙 رصيدي"), "callback_data": "balance"}])
     edit(chat_id, message_id, text, kb)
 
 
 EDIT_FIELDS = {
-    "title": ("اسم الإعلان", 2, 80),
-    "action": ("الوصف / المطلوب من العضو", 2, 200),
-    "ref": ("لينك القناة أو الجروب أو البوت", 3, 200),
+    "title": (tr("اسم الإعلان"), 2, 80),
+    "action": (tr("الوصف / المطلوب من العضو"), 2, 200),
+    "ref": (tr("لينك القناة أو الجروب أو البوت"), 3, 200),
 }
 
 
@@ -913,14 +954,14 @@ def ask_edit(chat_id, message_id, listing_id, field, tg_user):
         return
     row = store.listing(listing_id)
     if not row or row.get("owner_id") != profile["id"]:
-        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش بتاعك."), [back_row()])
         return
-    label, lo, hi = EDIT_FIELDS.get(field, ("القيمة", 1, 200))
+    label, lo, hi = EDIT_FIELDS.get(field, (tr("القيمة"), 1, 200))
     current = {"title": row.get("title"), "action": row.get("required_action"), "ref": row.get("telegram_ref")}.get(field)
     SESSIONS[chat_id] = {"step": "edit", "listing_id": listing_id, "field": field}
-    send(chat_id, "✏️ اكتب <b>%s</b> الجديد (من %s لـ %s حرف).\n\nالحالي: <code>%s</code>"
+    send(chat_id, tr("✏️ اكتب <b>%s</b> الجديد (من %s لـ %s حرف).\n\nالحالي: <code>%s</code>")
          % (label, lo, hi, html.escape(str(current or ""))),
-         [[{"text": "إلغاء", "callback_data": "manage:%s" % listing_id}]])
+         [[{"text": tr("إلغاء"), "callback_data": "manage:%s" % listing_id}]])
 
 
 def save_edit(chat_id, tg_user, value):
@@ -932,17 +973,17 @@ def save_edit(chat_id, tg_user, value):
     if not profile:
         SESSIONS.pop(chat_id, None)
         return True
-    label, lo, hi = EDIT_FIELDS.get(field, ("القيمة", 1, 200))
+    label, lo, hi = EDIT_FIELDS.get(field, (tr("القيمة"), 1, 200))
     value = (value or "").strip()
     if len(value) < lo:
-        send(chat_id, "قصير أوي، اكتبه كامل (من %s حرف)." % lo)
+        send(chat_id, tr("قصير أوي، اكتبه كامل (من %s حرف).") % lo)
         return True
     if len(value) > hi:
-        send(chat_id, "طويل أوي، خليه في حدود %s حرف." % hi)
+        send(chat_id, tr("طويل أوي، خليه في حدود %s حرف.") % hi)
         return True
     row = store.listing(listing_id)
     if not row or row.get("owner_id") != profile["id"]:
-        send(chat_id, "الإعلان ده مش بتاعك.", [back_row()])
+        send(chat_id, tr("الإعلان ده مش بتاعك."), [back_row()])
         SESSIONS.pop(chat_id, None)
         return True
     title = value if field == "title" else row.get("title")
@@ -952,11 +993,11 @@ def save_edit(chat_id, tg_user, value):
         store.update_listing(listing_id, profile["id"], title, ref, action)
     except StoreError as exc:
         log.error("update_listing failed: %s", exc)
-        send(chat_id, "⚠️ مش قادر أحفظ التعديل دلوقتي. جرّب تاني.", [back_row()])
+        send(chat_id, tr("⚠️ مش قادر أحفظ التعديل دلوقتي. جرّب تاني."), [back_row()])
         SESSIONS.pop(chat_id, None)
         return True
     SESSIONS.pop(chat_id, None)
-    send(chat_id, "✅ اتحفظ التعديل.")
+    send(chat_id, tr("✅ اتحفظ التعديل."))
     show_manage(chat_id, None, listing_id, tg_user)
     return True
 
@@ -967,7 +1008,7 @@ def toggle_listing(chat_id, message_id, listing_id, tg_user):
         return
     row = store.listing(listing_id)
     if not row or row.get("owner_id") != profile["id"]:
-        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش بتاعك."), [back_row()])
         return
     target = "paused" if row.get("status") == "active" else "active"
     try:
@@ -976,11 +1017,11 @@ def toggle_listing(chat_id, message_id, listing_id, tg_user):
         log.error("set_listing_status failed: %s", exc)
         msg = str(exc)
         if "permanent listing" in msg:
-            hint = "الإعلان ده دائم، مش بيتوقف."
+            hint = tr("الإعلان ده دائم، مش بيتوقف.")
         elif "listing limit" in msg:
-            hint = "وصلت للحد الأقصى من الإعلانات الشغالة، وقّف واحد تاني الأول."
+            hint = tr("وصلت للحد الأقصى من الإعلانات الشغالة، وقّف واحد تاني الأول.")
         else:
-            hint = "مش قادر أغيّر حالة الإعلان دلوقتي."
+            hint = tr("مش قادر أغيّر حالة الإعلان دلوقتي.")
         edit(chat_id, message_id, "⚠️ " + hint, [back_row()])
         return
     show_manage(chat_id, message_id, listing_id, tg_user)
@@ -992,15 +1033,15 @@ def ask_delete(chat_id, message_id, listing_id, tg_user):
         return
     row = store.listing(listing_id)
     if not row or row.get("owner_id") != profile["id"]:
-        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش بتاعك."), [back_row()])
         return
     held = row.get("held_points") or 0
     edit(chat_id, message_id,
-         "🗑️ متأكد إنك عايز تمسح «%s»؟\n\n"
-         "المكافأة المحجوزة (%s نقطة) هترجع لرصيدك، والإعلان هيختفي من الأقسام."
+         tr("🗑️ متأكد إنك عايز تمسح «%s»؟\n\n"
+         "المكافأة المحجوزة (%s نقطة) هترجع لرصيدك، والإعلان هيختفي من الأقسام.")
          % (html.escape(row.get("title") or ""), held),
-         [[{"text": "أيوه امسحه", "callback_data": "mdelok:%s" % listing_id}],
-          [{"text": "لأ، رجوع", "callback_data": "manage:%s" % listing_id}]])
+         [[{"text": tr("أيوه امسحه"), "callback_data": "mdelok:%s" % listing_id}],
+          [{"text": tr("لأ، رجوع"), "callback_data": "manage:%s" % listing_id}]])
 
 
 def do_delete(chat_id, message_id, listing_id, tg_user):
@@ -1009,7 +1050,7 @@ def do_delete(chat_id, message_id, listing_id, tg_user):
         return
     row = store.listing(listing_id)
     if not row or row.get("owner_id") != profile["id"]:
-        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش بتاعك."), [back_row()])
         return
     held = row.get("held_points") or 0
     try:
@@ -1018,28 +1059,28 @@ def do_delete(chat_id, message_id, listing_id, tg_user):
         log.error("delete_listing failed: %s", exc)
         msg = str(exc)
         if "listing already paid" in msg:
-            hint = "الإعلان ده اتدفعت مكافأته لعضو، فمش بيتشال."
+            hint = tr("الإعلان ده اتدفعت مكافأته لعضو، فمش بيتشال.")
         elif "permanent listing" in msg:
-            hint = "الإعلان ده دائم، مش بيتمسح."
+            hint = tr("الإعلان ده دائم، مش بيتمسح.")
         else:
-            hint = "مش قادر أمسح الإعلان دلوقتي."
-        edit(chat_id, message_id, "⚠️ " + hint, [[{"text": "🔙 رصيدي", "callback_data": "balance"}]])
+            hint = tr("مش قادر أمسح الإعلان دلوقتي.")
+        edit(chat_id, message_id, "⚠️ " + hint, [[{"text": tr("🔙 رصيدي"), "callback_data": "balance"}]])
         return
     fresh = store.profile(profile["id"]) or profile
     edit(chat_id, message_id,
-         "🗑️ اتمسح «%s».\n\n%s\nرصيدك دلوقتي: <b>%s</b> نقطة"
+         tr("🗑️ اتمسح «%s».\n\n%s\nرصيدك دلوقتي: <b>%s</b> نقطة")
          % (html.escape(row.get("title") or ""),
-            ("رجعتلك <b>%s نقطة</b> كانت محجوزة." % held) if held else "ماكانش في نقاط محجوزة عليه.",
+            (tr("رجعتلك <b>%s نقطة</b> كانت محجوزة.") % held) if held else tr("ماكانش في نقاط محجوزة عليه."),
             fresh.get("points", 0)),
-         [[{"text": "🔙 رصيدي", "callback_data": "balance"}], back_row()])
+         [[{"text": tr("🔙 رصيدي"), "callback_data": "balance"}], back_row()])
 
 
 # ---------------------------------------------------------------- search
 def start_search(chat_id, message_id, kind):
     SESSIONS[chat_id] = {"step": "search", "kind": kind}
     edit(chat_id, message_id,
-         "🔎 اكتب كلمة تدور بيها في %s (اسم الإعلان أو المطلوب منك)." % TYPE_LABEL.get(kind, ""),
-         [[{"text": "إلغاء", "callback_data": "list:%s:0" % kind}]])
+         tr("🔎 اكتب كلمة تدور بيها في %s (اسم الإعلان أو المطلوب منك).") % TYPE_LABEL.get(kind, ""),
+         [[{"text": tr("إلغاء"), "callback_data": "list:%s:0" % kind}]])
 
 
 def run_search(chat_id, tg_user, query):
@@ -1053,14 +1094,14 @@ def run_search(chat_id, tg_user, query):
         return True
     q = (query or "").strip()[:60]
     if len(q) < 2:
-        send(chat_id, "اكتب كلمتين على الأقل للبحث.")
+        send(chat_id, tr("اكتب كلمتين على الأقل للبحث."))
         return True
     try:
         rows = store.listings_page(kind=kind, q=q, offset=0, limit=PAGE, )
         total = store.listings_total(kind=kind, q=q, )
     except StoreError as exc:
         log.error("search failed: %s", exc)
-        send(chat_id, "مش قادر أدور دلوقتي. جرّب تاني.")
+        send(chat_id, tr("مش قادر أدور دلوقتي. جرّب تاني."))
         return True
     SESSIONS[chat_id] = {"step": "search_page", "kind": kind, "q": q, "page": 0}
     pages = max(1, (total + PAGE - 1) // PAGE)
@@ -1085,7 +1126,7 @@ def search_page(chat_id, message_id, page, tg_user):
         rows = store.listings_page(kind=kind, q=q, offset=page * PAGE, limit=PAGE,
                                    )
     except StoreError:
-        edit(chat_id, message_id, "مش قادر أدور دلوقتي.", [back_row()])
+        edit(chat_id, message_id, tr("مش قادر أدور دلوقتي."), [back_row()])
         return
     session["page"] = page
     SESSIONS[chat_id] = session
@@ -1102,39 +1143,39 @@ def start_new(chat_id, message_id, tg_user=None):
         have = int(fresh.get("points") or 0)
         if have < need:
             edit(chat_id, message_id,
-                 "⚠️ <b>رصيدك مش كافي للنشر</b>\n\n"
+                 tr("⚠️ <b>رصيدك مش كافي للنشر</b>\n\n"
                  "أقل إعلان بيكلف <b>%s</b> نقطة (رسوم %s + أقل مكافأة %s).\n"
                  "المتاح: <b>%s</b> نقطة.\n\n"
-                 "اعمل مهام عند أعضاء تانيين الأول، وبعدين ارجع انشر."
+                 "اعمل مهام عند أعضاء تانيين الأول، وبعدين ارجع انشر.")
                  % (need, limits.get("publish_cost", 10), limits.get("min_reward", 0), have),
-                 [[{"text": "📣 قنوات", "callback_data": "list:channel:0"}], back_row()])
+                 [[{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"}], back_row()])
             return
     SESSIONS[chat_id] = {"step": "kind"}
-    kb = [[{"text": "📣 قناة", "callback_data": "kind:channel"},
-           {"text": "👥 جروب", "callback_data": "kind:group"},
-           {"text": "🤖 بوت", "callback_data": "kind:bot"}], back_row()]
-    edit(chat_id, message_id, "➕ <b>إعلان جديد</b>\n\nاختار نوع الإعلان:", kb)
+    kb = [[{"text": tr("📣 قناة"), "callback_data": "kind:channel"},
+           {"text": tr("👥 جروب"), "callback_data": "kind:group"},
+           {"text": tr("🤖 بوت"), "callback_data": "kind:bot"}], back_row()]
+    edit(chat_id, message_id, tr("➕ <b>إعلان جديد</b>\n\nاختار نوع الإعلان:"), kb)
 
 
 def ask_title(chat_id, message_id, kind):
     SESSIONS[chat_id] = {"step": "title", "kind": kind}
     edit(chat_id, message_id,
-         "✍️ اكتب <b>اسم الإعلان</b> (من 2 لـ 80 حرف):",
-         [[{"text": "إلغاء", "callback_data": "cancel"}]])
+         tr("✍️ اكتب <b>اسم الإعلان</b> (من 2 لـ 80 حرف):"),
+         [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
 
 
 def handle_text(chat_id, text, tg_user):
     session = SESSIONS.get(chat_id)
     if not session:
         if re.fullmatch(r"\d{1,6}", text):
-            send(chat_id, "لو بتحدد <b>عدد الأشخاص</b>، لازم تكون جوّه «➕ انشر إعلان» الأول.\n\n"
-                          "دوس «➕ انشر إعلان» وامشي في الخطوات، أو «🏠 القائمة» لو عايز تشوف الأقسام.",
-                 [[{"text": "➕ انشر إعلان", "callback_data": "new"}],
-                  [{"text": "🏠 القائمة", "callback_data": "menu"}]])
+            send(chat_id, tr("لو بتحدد <b>عدد الأشخاص</b>، لازم تكون جوّه «➕ انشر إعلان» الأول.\n\n"
+                          "دوس «➕ انشر إعلان» وامشي في الخطوات، أو «🏠 القائمة» لو عايز تشوف الأقسام."),
+                 [[{"text": tr("➕ انشر إعلان"), "callback_data": "new"}],
+                  [{"text": tr("🏠 القائمة"), "callback_data": "menu"}]])
             return
-        send(chat_id, "مش فاهم الرسالة دي 🤔\n\n"
-                      "دوس «🏠 القائمة» تحت عشان تشوف الأقسام، أو اكتب /start.",
-             [[{"text": "🏠 القائمة", "callback_data": "menu"}]])
+        send(chat_id, tr("مش فاهم الرسالة دي 🤔\n\n"
+                      "دوس «🏠 القائمة» تحت عشان تشوف الأقسام، أو اكتب /start."),
+             [[{"text": tr("🏠 القائمة"), "callback_data": "menu"}]])
         return
     step = session.get("step")
     text = text.strip()
@@ -1151,60 +1192,60 @@ def handle_text(chat_id, text, tg_user):
 
     if step == "title":
         if len(text) < 2:
-            send(chat_id, "الاسم قصير، اكتبه كامل.")
+            send(chat_id, tr("الاسم قصير، اكتبه كامل."))
             return
         session.update(step="ref", title=text[:80])
-        send(chat_id, "🔗 <b>خطوة 2 من 5 — اللينك</b>\n\n"
-                      "ابعت لينك القناة/الجروب/البوت أو اليوزر (@name):", [[{"text": "إلغاء", "callback_data": "cancel"}]])
+        send(chat_id, tr("🔗 <b>خطوة 2 من 5 — اللينك</b>\n\n"
+                      "ابعت لينك القناة/الجروب/البوت أو اليوزر (@name):"), [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
         return
 
     if step == "ref":
         if len(text) < 3:
-            send(chat_id, "اللينك قصير، اكتبه كامل.")
+            send(chat_id, tr("اللينك قصير، اكتبه كامل."))
             return
         session.update(step="action", ref=text[:200])
-        send(chat_id, "📝 <b>خطوة 3 من 5 — المطلوب</b>\n\n"
-                      "اكتب المطلوب من العضو (مثال: انضم للقناة واستنى الموافقة):", [[{"text": "إلغاء", "callback_data": "cancel"}]])
+        send(chat_id, tr("📝 <b>خطوة 3 من 5 — المطلوب</b>\n\n"
+                      "اكتب المطلوب من العضو (مثال: انضم للقناة واستنى الموافقة):"), [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
         return
 
     if step == "action":
         if len(text) < 2:
-            send(chat_id, "اكتب المطلوب من العضو.")
+            send(chat_id, tr("اكتب المطلوب من العضو."))
             return
         session.update(step="reward", action=text[:200])
         min_reward = limits.get("min_reward", 0)
         example = max(10, min_reward)
-        send(chat_id, "💎 <b>خطوة 4 من 5 — المكافأة</b>\n\n"
+        send(chat_id, tr("💎 <b>خطوة 4 من 5 — المكافأة</b>\n\n"
                       "اكتب مكافأة الفرد بالنقاط (أقل حاجة %s، مثال: %s).\n"
-                      "النشر بيكلف %s نقطة، والمكافأة بتتحجز من رصيدك بعدد الأشخاص."
-                      % (min_reward, example, limits.get("publish_cost", 10)), [[{"text": "إلغاء", "callback_data": "cancel"}]])
+                      "النشر بيكلف %s نقطة، والمكافأة بتتحجز من رصيدك بعدد الأشخاص.")
+                      % (min_reward, example, limits.get("publish_cost", 10)), [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
         return
 
     if step == "reward":
         try:
             reward = int(text)
         except ValueError:
-            send(chat_id, "اكتب رقم صحيح، مثال: %s" % max(10, limits.get("min_reward", 0)))
+            send(chat_id, tr("اكتب رقم صحيح، مثال: %s") % max(10, limits.get("min_reward", 0)))
             return
         min_reward = limits.get("min_reward", 0)
         if reward < min_reward or reward > 100000:
-            send(chat_id, "المكافأة لازم تكون بين %s و 100000 نقطة." % min_reward)
+            send(chat_id, tr("المكافأة لازم تكون بين %s و 100000 نقطة.") % min_reward)
             return
         session.update(step="slots", reward=reward)
-        send(chat_id, "👥 <b>خطوة 5 من 5 — عدد الأشخاص</b>\n\n"
+        send(chat_id, tr("👥 <b>خطوة 5 من 5 — عدد الأشخاص</b>\n\n"
                       "اكتب عدد الأشخاص المطلوب (من 1 لـ %s).\n"
-                      "الإجمالي اللي هيتخصم = العدد × %s + %s رسوم نشر."
-                      % (MAX_SLOTS, reward, limits.get("publish_cost", 10)), [[{"text": "إلغاء", "callback_data": "cancel"}]])
+                      "الإجمالي اللي هيتخصم = العدد × %s + %s رسوم نشر.")
+                      % (MAX_SLOTS, reward, limits.get("publish_cost", 10)), [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
         return
 
     if step == "slots":
         try:
             slots = int(text)
         except ValueError:
-            send(chat_id, "اكتب رقم صحيح من 1 لـ %s." % MAX_SLOTS)
+            send(chat_id, tr("اكتب رقم صحيح من 1 لـ %s.") % MAX_SLOTS)
             return
         if slots < 1 or slots > MAX_SLOTS:
-            send(chat_id, "العدد لازم يكون بين 1 و %s." % MAX_SLOTS)
+            send(chat_id, tr("العدد لازم يكون بين 1 و %s.") % MAX_SLOTS)
             return
         reward = int(session.get("reward") or 0)
         cost = limits.get("publish_cost", 10)
@@ -1213,16 +1254,16 @@ def handle_text(chat_id, text, tg_user):
         fresh = store.profile(profile["id"]) if profile else None
         have = int((fresh or profile or {}).get("points") or 0)
         if have < need:
-            send(chat_id, "⚠️ <b>رصيدك مش كافي</b>\n\n"
+            send(chat_id, tr("⚠️ <b>رصيدك مش كافي</b>\n\n"
                           "المطلوب: <b>%s</b> نقطة (%s رسوم + %s × %s مكافأة)\n"
                           "المتاح: <b>%s</b> نقطة\n\n"
-                          "اكتب عدد أقل، أو اعمل مهام عند أعضاء تانيين الأول."
+                          "اكتب عدد أقل، أو اعمل مهام عند أعضاء تانيين الأول.")
                           % (need, cost, slots, reward, have))
             return
         create_listing(chat_id, tg_user, session, reward, slots)
         return
 
-    send(chat_id, "اكتب /start عشان تبدأ من الأول.")
+    send(chat_id, tr("اكتب /start عشان تبدأ من الأول."))
 
 
 def create_listing(chat_id, tg_user, session, reward, slots=1):
@@ -1236,19 +1277,19 @@ def create_listing(chat_id, tg_user, session, reward, slots=1):
     except StoreError as exc:
         msg = str(exc)
         if "not enough points" in msg:
-            hint = ("رصيدك مش كافي. المطلوب %s نقطة والمتاح %s نقطة."
+            hint = (tr("رصيدك مش كافي. المطلوب %s نقطة والمتاح %s نقطة.")
                     % (limits.get("publish_cost", 10) + reward * slots,
                        (store.profile(profile["id"]) or profile).get("points", 0)))
         elif "reward below minimum" in msg:
-            hint = "أقل مكافأة مسموحة للمهمة %s نقطة." % limits.get("min_reward", 0)
+            hint = tr("أقل مكافأة مسموحة للمهمة %s نقطة.") % limits.get("min_reward", 0)
         elif "listing limit reached" in msg:
-            hint = "وصلت للحد الأقصى من الإعلانات الشغالة. وقّف إعلان أو امسحه من «رصيدي»."
+            hint = tr("وصلت للحد الأقصى من الإعلانات الشغالة. وقّف إعلان أو امسحه من «رصيدي».")
         elif "banned" in msg:
-            hint = "حسابك موقوف، كلّم مسؤول الموقع."
+            hint = tr("حسابك موقوف، كلّم مسؤول الموقع.")
         else:
-            hint = "حصلت مشكلة ومقدرتش أنشر الإعلان. جرّب تاني."
+            hint = tr("حصلت مشكلة ومقدرتش أنشر الإعلان. جرّب تاني.")
         log.error("create_listing failed: %s", msg)
-        send(chat_id, "⚠️ " + hint, [[{"text": "🏠 القائمة", "callback_data": "menu"}]])
+        send(chat_id, "⚠️ " + hint, [[{"text": tr("🏠 القائمة"), "callback_data": "menu"}]])
         SESSIONS.pop(chat_id, None)
         return
 
@@ -1256,16 +1297,16 @@ def create_listing(chat_id, tg_user, session, reward, slots=1):
     fresh = store.profile(profile["id"]) or profile
     body = row[0] if isinstance(row, list) and row else row
     cost = limits.get("publish_cost", 10)
-    text = ("✅ <b>الإعلان اتنشر</b>\n\n"
+    text = (tr("✅ <b>الإعلان اتنشر</b>\n\n"
             "%s %s\nالمكافأة: %s نقطة للفرد\nعدد الأشخاص: %s\n\n"
             "اتخصم من رصيدك: %s نقطة (رسوم %s + %s × %s مكافأة)\n"
-            "رصيدك دلوقتي: <b>%s</b> نقطة"
+            "رصيدك دلوقتي: <b>%s</b> نقطة")
             % (TYPE_ICON.get(session["kind"], "•"), html.escape(session["title"]),
                reward, slots, cost + reward * slots, cost, slots, reward, fresh.get("points", 0)))
     kb = []
     if isinstance(body, dict) and body.get("id"):
-        kb.append([{"text": "⚙️ إدارة الإعلان", "callback_data": "manage:%s" % body["id"]}])
-    kb.append([{"text": "💰 رصيدي", "callback_data": "balance"}])
+        kb.append([{"text": tr("⚙️ إدارة الإعلان"), "callback_data": "manage:%s" % body["id"]}])
+    kb.append([{"text": tr("💰 رصيدي"), "callback_data": "balance"}])
     kb.append(back_row())
     send(chat_id, text, kb)
     if session["kind"] in ("channel", "group"):
@@ -1273,8 +1314,8 @@ def create_listing(chat_id, tg_user, session, reward, slots=1):
             cid = refresh_chat({"id": body.get("id") if isinstance(body, dict) else None,
                                 "telegram_ref": session["ref"]})
             if not cid:
-                send(chat_id, "ℹ️ لو ضفت @EhalatyaiBot أدمن في القناة، هنفحص المستلمين تلقائيًا "
-                              "ونخصم من أي حد غادر. غير كده تقدر تبلّغ يدويًا من «رصيدي».")
+                send(chat_id, tr("ℹ️ لو ضفت @EhalatyaiBot أدمن في القناة، هنفحص المستلمين تلقائيًا "
+                              "ونخصم من أي حد غادر. غير كده تقدر تبلّغ يدويًا من «رصيدي»."))
         except StoreError as exc:
             log.error("refresh_chat failed: %s", exc)
 
@@ -1290,28 +1331,28 @@ def show_claims(chat_id, message_id, listing_id, tg_user):
         rows = store.listing_claims(listing_id)
     except StoreError as exc:
         log.error("listing_claims failed: %s", exc)
-        edit(chat_id, message_id, "مش قادر أجيب المستلمين دلوقتي.", [back_row()])
+        edit(chat_id, message_id, tr("مش قادر أجيب المستلمين دلوقتي."), [back_row()])
         return
     if not listing or listing.get("owner_id") != profile["id"]:
-        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش بتاعك."), [back_row()])
         return
     if not rows:
-        edit(chat_id, message_id, "لسه محدش استلم مكافأة الإعلان ده.",
-             [[{"text": "🔙 رجوع", "callback_data": "manage:%s" % listing_id}]])
+        edit(chat_id, message_id, tr("لسه محدش استلم مكافأة الإعلان ده."),
+             [[{"text": tr("🔙 رجوع"), "callback_data": "manage:%s" % listing_id}]])
         return
     lines, kb = [], []
     for r in rows:
-        name = html.escape(r.get("display_name") or "عضو")
+        name = html.escape(r.get("display_name") or tr("عضو"))
         if r.get("left_reported_at"):
-            lines.append("• <b>%s</b> — غادر · اتخصم %s نقطة" % (name, r.get("clawback_points") or 0))
+            lines.append(tr("• <b>%s</b> — غادر · اتخصم %s نقطة") % (name, r.get("clawback_points") or 0))
         else:
-            lines.append("• <b>%s</b> — استلم %s نقطة" % (name, listing.get("reward_points") or 0))
-            kb.append([{"text": "🚫 %s غادر" % (r.get("display_name") or "")[:24],
+            lines.append(tr("• <b>%s</b> — استلم %s نقطة") % (name, listing.get("reward_points") or 0))
+            kb.append([{"text": tr("🚫 %s غادر") % (r.get("display_name") or "")[:24],
                         "callback_data": "leftask:%s" % r["id"]}])
-    kb.append([{"text": "🔙 رجوع", "callback_data": "manage:%s" % listing_id}])
-    text = ("👥 <b>مستلمو «%s»</b>\n\n%s\n\n"
+    kb.append([{"text": tr("🔙 رجوع"), "callback_data": "manage:%s" % listing_id}])
+    text = (tr("👥 <b>مستلمو «%s»</b>\n\n%s\n\n"
             "لو حد فيهم غادر القناة/الجروب بعد ما خد المكافأة، دوس على اسمه: هنخصم منه "
-            "ونرجّعلك النقاط، والبلاغ بيتسجل مرة واحدة لكل عضو." %
+            "ونرجّعلك النقاط، والبلاغ بيتسجل مرة واحدة لكل عضو.") %
             (html.escape(listing.get("title") or ""), "\n".join(lines)))
     edit(chat_id, message_id, text, kb)
 
@@ -1326,19 +1367,19 @@ def ask_left(chat_id, message_id, claim_id, tg_user):
         log.error("claim failed: %s", exc)
         c = None
     if not c or c.get("owner_id") != profile["id"]:
-        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش بتاعك."), [back_row()])
         return
     if c.get("left_reported_at"):
-        edit(chat_id, message_id, "البلاغ ده اتسجل قبل كده.", [back_row()])
+        edit(chat_id, message_id, tr("البلاغ ده اتسجل قبل كده."), [back_row()])
         return
     if c.get("status") != "confirmed":
-        edit(chat_id, message_id, "العضو ده ما استلمش مكافأة الإعلان ده.", [back_row()])
+        edit(chat_id, message_id, tr("العضو ده ما استلمش مكافأة الإعلان ده."), [back_row()])
         return
-    text = ("متأكد إن <b>%s</b> غادر؟\n\nهنخصم %s نقطة من رصيده (أو اللي متاح عنده لو أقل) "
-            "وترجعلك، والبلاغ بيتسجل مرة واحدة." %
-            (html.escape(c.get("display_name") or "العضو"), c.get("reward_points") or 0))
-    kb = [[{"text": "أيوه، غادر", "callback_data": "left:%s" % claim_id}],
-          [{"text": "🔙 رجوع", "callback_data": "recv:%s" % c["listing_id"]}]]
+    text = (tr("متأكد إن <b>%s</b> غادر؟\n\nهنخصم %s نقطة من رصيده (أو اللي متاح عنده لو أقل) "
+            "وترجعلك، والبلاغ بيتسجل مرة واحدة.") %
+            (html.escape(c.get("display_name") or tr("العضو")), c.get("reward_points") or 0))
+    kb = [[{"text": tr("أيوه، غادر"), "callback_data": "left:%s" % claim_id}],
+          [{"text": tr("🔙 رجوع"), "callback_data": "recv:%s" % c["listing_id"]}]]
     edit(chat_id, message_id, text, kb)
 
 
@@ -1351,7 +1392,7 @@ def do_left(chat_id, message_id, claim_id, tg_user):
     except StoreError:
         c = None
     if not c or c.get("owner_id") != profile["id"]:
-        edit(chat_id, message_id, "الإعلان ده مش بتاعك.", [back_row()])
+        edit(chat_id, message_id, tr("الإعلان ده مش بتاعك."), [back_row()])
         return
     try:
         amount = store.report_left(claim_id, profile["id"])
@@ -1359,17 +1400,17 @@ def do_left(chat_id, message_id, claim_id, tg_user):
         log.error("report_left failed: %s", exc)
         msg = str(exc)
         if "already reported" in msg:
-            msg = "البلاغ ده اتسجل قبل كده."
+            msg = tr("البلاغ ده اتسجل قبل كده.")
         elif "no paid reward" in msg:
-            msg = "العضو ده ما استلمش مكافأة الإعلان ده."
+            msg = tr("العضو ده ما استلمش مكافأة الإعلان ده.")
         else:
-            msg = "مش قادر أسجل البلاغ دلوقتي."
+            msg = tr("مش قادر أسجل البلاغ دلوقتي.")
         edit(chat_id, message_id, html.escape(msg), [back_row()])
         return
-    text = ("✅ اتسجل إن <b>%s</b> غادر.\n\nاتخصم <b>%s نقطة</b> ورجعت لرصيدك."
-            % (html.escape(c.get("display_name") or "العضو"), amount))
+    text = (tr("✅ اتسجل إن <b>%s</b> غادر.\n\nاتخصم <b>%s نقطة</b> ورجعت لرصيدك.")
+            % (html.escape(c.get("display_name") or tr("العضو")), amount))
     edit(chat_id, message_id, text,
-         [[{"text": "👥 المستلمين", "callback_data": "recv:%s" % c["listing_id"]}], back_row()])
+         [[{"text": tr("👥 المستلمين"), "callback_data": "recv:%s" % c["listing_id"]}], back_row()])
 
 
 # ---------------------------------------------------------------- dispatch
@@ -1383,6 +1424,7 @@ def on_callback(cb):
     if not chat_id:
         answer_cb(cb_id)
         return
+    load_lang(tg_user)
 
     parts = data.split(":")
     head = parts[0]
@@ -1390,11 +1432,26 @@ def on_callback(cb):
     if head == "noop":
         answer_cb(cb_id)
         return
+    if head == "lang":
+        answer_cb(cb_id)
+        pick = parts[1] if len(parts) > 1 else ""
+        if pick in LANGS:
+            profile = get_profile(chat_id, tg_user)
+            if profile:
+                try:
+                    store.set_language(profile["id"], pick)
+                except StoreError as exc:
+                    log.error("set_language failed: %s", exc)
+            set_lang(pick)
+            send(chat_id, tr("✅ اتظبطت اللغة."), main_menu())
+            return
+        ask_language(chat_id, message_id)
+        return
     if head == "gate":
         answer_cb(cb_id)
         if gate_blocks(chat_id, tg_user, message_id, force=True):
             return
-        answer_cb(cb_id, "تمام ✅")
+        answer_cb(cb_id, tr("تمام ✅"))
         show_menu(chat_id, tg_user, message_id)
         return
     if gate_blocks(chat_id, tg_user, message_id):
@@ -1436,7 +1493,7 @@ def on_callback(cb):
         show_inbox(chat_id, message_id, tg_user)
         return
     if head == "rvok":
-        answer_cb(cb_id, "اتحوّلت النقاط ✅")
+        answer_cb(cb_id, tr("اتحوّلت النقاط ✅"))
         review(chat_id, message_id, parts[1], tg_user, True)
         return
     if head == "rvno":
@@ -1488,7 +1545,7 @@ def on_callback(cb):
         ask_title(chat_id, message_id, parts[1])
         return
     if data == "cancel":
-        answer_cb(cb_id, "اتلغى.")
+        answer_cb(cb_id, tr("اتلغى."))
         SESSIONS.pop(chat_id, None)
         show_menu(chat_id, tg_user, message_id)
         return
@@ -1502,6 +1559,7 @@ def on_message(message):
     photo = message.get("photo") or []
     if not chat_id:
         return
+    load_lang(tg_user)
     log.info("msg from %s @%s: %s", tg_user.get("id"), tg_user.get("username"),
              ((message.get("text") or message.get("caption") or "<photo>").strip()[:60]))
     if not (message.get("text") or "").strip().startswith("/start") and gate_blocks(chat_id, tg_user):
@@ -1513,8 +1571,8 @@ def on_message(message):
             submit_proof(chat_id, tg_user, text, largest)
             return
         if not text:
-            send(chat_id, "لو عايز تبعت صورة كإثبات، اختار الإعلان الأول ودوس «✅ تم».",
-                 [[{"text": "📣 قنوات", "callback_data": "list:channel:0"}], back_row()])
+            send(chat_id, tr("لو عايز تبعت صورة كإثبات، اختار الإعلان الأول ودوس «✅ تم»."),
+                 [[{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"}], back_row()])
             return
     if not text:
         return
@@ -1523,13 +1581,13 @@ def on_message(message):
         handle_start(chat_id, tg_user, text)
         return
     if text.startswith("/help"):
-        send(chat_id, "الأوامر: /start للقائمة، /balance للرصيد، /invite للينك الإحالة.")
+        send(chat_id, tr("الأوامر: /start للقائمة، /balance للرصيد، /invite للينك الإحالة."))
         return
     if text.startswith("/balance"):
         profile = get_profile(chat_id, tg_user)
         if profile:
             fresh = store.profile(profile["id"]) or profile
-            send(chat_id, "💰 رصيدك: <b>%s</b> نقطة" % fresh.get("points", 0), main_menu())
+            send(chat_id, tr("💰 رصيدك: <b>%s</b> نقطة") % fresh.get("points", 0), main_menu())
         return
     if text.startswith("/invite"):
         profile = get_profile(chat_id, tg_user)

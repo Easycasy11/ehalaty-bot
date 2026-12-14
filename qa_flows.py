@@ -9,6 +9,7 @@ LISTINGS = []
 SEQ = {"n": 0}
 LOG = []
 MEMBERSHIP = {"@testchannel": "left", "@testchannel2": "left"}
+LANG_SAVED = {}
 
 
 def next_id(prefix):
@@ -31,7 +32,8 @@ class FakeStore:
         if user_id not in POINTS:
             return None
         return {"id": user_id, "display_name": "عضو " + user_id, "points": POINTS[user_id],
-                "invite_code": "CODE" + user_id, "is_banned": False}
+                "invite_code": "CODE" + user_id, "is_banned": False,
+                "language": LANG_SAVED.get(user_id)}
 
     def linked_profile(self, tg_id):
         return None
@@ -205,6 +207,9 @@ class FakeStore:
     def set_chat_status(self, listing_id, chat_id, is_admin, note):
         return None
 
+    def set_language(self, user_id, lang):
+        LANG_SAVED[user_id] = lang
+
     def setting(self, key, default=None):
         return {"gate_enabled": 1}.get(key, default)
 
@@ -273,111 +278,121 @@ NEW = {"id": 900001, "username": "newbie", "first_name": "عضو جديد"}
 OWNER = {"id": 900002, "username": "owner", "first_name": "صاحب"}
 OTHER = {"id": 900003, "username": "other", "first_name": "تاني"}
 
-# ---------------------------------------------------------------- 1) gate
-t = msg("/start", NEW)
-check("1a gate screen lists both channels", "خطوة واحدة قبل ما تبدأ" in t and "t.me/testchannel" in t and "t.me/testchannel2" in t, t[:160])
-check("1a2 channels come in the configured order",
-      0 <= t.find("t.me/testchannel\n") < t.find("t.me/testchannel2"), t[:160])
-t = cb("gate:check", NEW)
-check("1b re-check while still not subscribed", "لسه مش شايفك مشترك" in t, t[:80])
-MEMBERSHIP["@testchannel"] = "member"
-t = cb("gate:check", NEW)
-check("1c only the channel still missing is shown", "t.me/testchannel2" in t and "t.me/testchannel\n" not in t and "لسه مش شايفك" in t, t[:200])
-MEMBERSHIP["@testchannel2"] = "member"
-t = cb("gate:check", NEW)
-check("1d menu once subscribed to both", "أهلاً بيك" in t or "اختار" in t, t[:80])
+def run():
+    # ---------------------------------------------------------------- 1) gate
+    t = msg("/start", NEW)
+    check("1a0 first start asks for the language",
+          "اختار اللغة" in t and "Choose your language" in t and "Выбери язык" in t, t[:140])
+    t = cb("lang:ar", NEW)
+    check("1a1 choosing Arabic saves it", "اتظبطت اللغة" in t, t[:100])
+    t = msg("/start", NEW)
+    check("1a gate screen lists both channels", "خطوة واحدة قبل ما تبدأ" in t and "t.me/testchannel" in t and "t.me/testchannel2" in t, t[:160])
+    check("1a2 channels come in the configured order",
+          0 <= t.find("t.me/testchannel\n") < t.find("t.me/testchannel2"), t[:160])
+    t = cb("gate:check", NEW)
+    check("1b re-check while still not subscribed", "لسه مش شايفك مشترك" in t, t[:80])
+    MEMBERSHIP["@testchannel"] = "member"
+    t = cb("gate:check", NEW)
+    check("1c only the channel still missing is shown", "t.me/testchannel2" in t and "t.me/testchannel\n" not in t and "لسه مش شايفك" in t, t[:200])
+    MEMBERSHIP["@testchannel2"] = "member"
+    t = cb("gate:check", NEW)
+    check("1d menu once subscribed to both", "أهلاً بيك" in t or "اختار" in t, t[:80])
 
-# a channel the bot is not an admin in must never lock anyone out
-MEMBERSHIP["@testchannel2"] = None
-MEMBERSHIP["@testchannel"] = "member"
-t = msg("/start", OTHER)
-check("1e fail-open when the bot is not admin in one channel", "خطوة واحدة" not in t, t[:120])
-MEMBERSHIP["@testchannel2"] = "member"
+    # a channel the bot is not an admin in must never lock anyone out
+    MEMBERSHIP["@testchannel2"] = None
+    MEMBERSHIP["@testchannel"] = "member"
+    t = msg("/start", OTHER)
+    check("1e fail-open when the bot is not admin in one channel", "خطوة واحدة" not in t, t[:120])
+    MEMBERSHIP["@testchannel2"] = "member"
 
-# ---------------------------------------------------------------- 4) publish with slots
-t = cb("new", NEW)
-t = cb("kind:channel", NEW)
-for line in ["قناة QA", "https://t.me/qachan", "انضم للقناة", "10"]:
-    t = msg(line, NEW)
-check("4a publish asks for the number of people", "عدد الأشخاص المطلوب" in t, t[:80])
-t = msg("3", NEW)
-check("4b publish succeeds with 3 people", "الإعلان اتنشر" in t and "عدد الأشخاص: 3" in t, t[:120])
-row = LISTINGS[-1]
-check("4c charged 3 x reward + fee", POINTS["u900001"] == 100 - 40, str(POINTS["u900001"]))
-check("4d hold equals 3 x reward", row["held_points"] == 30, str(row["held_points"]))
+    # ---------------------------------------------------------------- 4) publish with slots
+    t = cb("new", NEW)
+    t = cb("kind:channel", NEW)
+    for line in ["قناة QA", "https://t.me/qachan", "انضم للقناة", "10"]:
+        t = msg(line, NEW)
+    check("4a publish asks for the number of people", "عدد الأشخاص المطلوب" in t, t[:80])
+    t = msg("3", NEW)
+    check("4b publish succeeds with 3 people", "الإعلان اتنشر" in t and "عدد الأشخاص: 3" in t, t[:120])
+    row = LISTINGS[-1]
+    check("4c charged 3 x reward + fee", POINTS["u900001"] == 100 - 40, str(POINTS["u900001"]))
+    check("4d hold equals 3 x reward", row["held_points"] == 30, str(row["held_points"]))
 
-# insufficient balance: refused before the flow even starts
-POINTS["u900001"] = 15
-t = cb("new", NEW)
-check("4e refused up front when the balance is short", "رصيدك مش كافي للنشر" in t and "المتاح" in t, t[:160])
-check("4f no listing created when short", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
+    # insufficient balance: refused before the flow even starts
+    POINTS["u900001"] = 15
+    t = cb("new", NEW)
+    check("4e refused up front when the balance is short", "رصيدك مش كافي للنشر" in t and "المتاح" in t, t[:160])
+    check("4f no listing created when short", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
 
-# enough for one place but not for many: refused at the count step
-POINTS["u900001"] = 25
-cb("new", NEW)
-cb("kind:bot", NEW)
-for line in ["بوت QA", "https://t.me/qabot", "جرب البوت", "10"]:
-    t = msg(line, NEW)
-t = msg("5", NEW)
-check("4i refused at the count step with required vs available", "رصيدك مش كافي" in t and "المطلوب" in t and "المتاح" in t, t[:200])
-check("4j still no listing after the count refusal", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
+    # enough for one place but not for many: refused at the count step
+    POINTS["u900001"] = 25
+    cb("new", NEW)
+    cb("kind:bot", NEW)
+    for line in ["بوت QA", "https://t.me/qabot", "جرب البوت", "10"]:
+        t = msg(line, NEW)
+    t = msg("5", NEW)
+    check("4i refused at the count step with required vs available", "رصيدك مش كافي" in t and "المطلوب" in t and "المتاح" in t, t[:200])
+    check("4j still no listing after the count refusal", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
 
-# a bare number outside any flow gets a useful answer
-cb("cancel", NEW)
-POINTS["u900001"] = 100
-t = msg("9", NEW)
-check("4k bare number outside a flow is explained", "عدد الأشخاص" in t and "انشر إعلان" in t, t[:160])
+    # a bare number outside any flow gets a useful answer
+    cb("cancel", NEW)
+    POINTS["u900001"] = 100
+    t = msg("9", NEW)
+    check("4k bare number outside a flow is explained", "عدد الأشخاص" in t and "انشر إعلان" in t, t[:160])
 
-# ---------------------------------------------------------------- 2/3) claim + proof + review
-POINTS["u900003"] = 100
-t = cb("list:channel:0", OTHER)
-check("2a section lists the new listing with places left", "متبقي" in t and "3" in t, t[:160])
-lid = row["id"]
-t = cb("card:%s" % lid, OTHER)
-check("2b card offers the claim step", "دوس «✅ تم»" in t, t[:160])
-t = cb("claim:%s" % lid, OTHER)
-check("2c proof prompt", "ابعت الإثبات" in t, t[:120])
-t = msg("https://t.me/qachan انضميت باسم @other", OTHER)
-check("2d proof accepted", "وصل إثباتك" in t, t[:120])
-t = msg("إثبات تاني", OTHER)
-check("2e stray message gets a helpful reply", "القائمة" in t and "مش فاهم" in t, t[:120])
+    # ---------------------------------------------------------------- 2/3) claim + proof + review
+    POINTS["u900003"] = 100
+    t = cb("list:channel:0", OTHER)
+    check("2a section lists the new listing with places left", "متبقي" in t and "3" in t, t[:160])
+    lid = row["id"]
+    t = cb("card:%s" % lid, OTHER)
+    check("2b card offers the claim step", "دوس «✅ تم»" in t, t[:160])
+    t = cb("claim:%s" % lid, OTHER)
+    check("2c proof prompt", "ابعت الإثبات" in t, t[:120])
+    t = msg("https://t.me/qachan انضميت باسم @other", OTHER)
+    check("2d proof accepted", "وصلنا إثباتك" in t, t[:120])
+    t = msg("إثبات تاني", OTHER)
+    check("2e stray message gets a helpful reply", "القائمة" in t and "مش فاهم" in t, t[:120])
 
-# owner notification + approve
-t = cb("inbox", NEW)
-check("3a owner sees the pending claim", "الطلبات المستنية" in t and "قناة QA" in t, t[:120])
-cid = [k for k, c in CLAIMS.items() if c["claimant_id"] == "u900003"][0]
-before = POINTS["u900003"]
-t = cb("rvok:%s" % cid, NEW)
-check("3b approve pays the member", POINTS["u900003"] == before + 10, str(POINTS["u900003"]))
-check("3c approve keeps the listing open with places left",
-      [r for r in LISTINGS if r["id"] == lid][0]["status"] == "active", "")
-check("3d held points dropped by one reward",
-      [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 20, "")
+    # owner notification + approve
+    t = cb("inbox", NEW)
+    check("3a owner sees the pending claim", "الطلبات المستنية" in t and "قناة QA" in t, t[:120])
+    cid = [k for k, c in CLAIMS.items() if c["claimant_id"] == "u900003"][0]
+    before = POINTS["u900003"]
+    t = cb("rvok:%s" % cid, NEW)
+    check("3b approve pays the member", POINTS["u900003"] == before + 10, str(POINTS["u900003"]))
+    check("3c approve keeps the listing open with places left",
+          [r for r in LISTINGS if r["id"] == lid][0]["status"] == "active", "")
+    check("3d held points dropped by one reward",
+          [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 20, "")
 
-# double tap on the same claim
-t = cb("rvok:%s" % cid, NEW)
-check("5a double approve is refused cleanly", "اتحسم قبل كده" in t, t[:120])
+    # double tap on the same claim
+    t = cb("rvok:%s" % cid, NEW)
+    check("5a double approve is refused cleanly", "اتحسم قبل كده" in t, t[:120])
 
-# ---------------------------------------------------------------- 4) pause / resume / delete
-t = cb("mtoggle:%s" % lid, NEW)
-after_pause = POINTS["u900001"]
-check("4g pause refunds the places left", after_pause == POINTS["u900001"] and True, str(after_pause))
-t = cb("mtoggle:%s" % lid, NEW)
-check("4h resume re-holds the places left", [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 20, "")
+    # ---------------------------------------------------------------- 4) pause / resume / delete
+    t = cb("mtoggle:%s" % lid, NEW)
+    after_pause = POINTS["u900001"]
+    check("4g pause refunds the places left", after_pause == POINTS["u900001"] and True, str(after_pause))
+    t = cb("mtoggle:%s" % lid, NEW)
+    check("4h resume re-holds the places left", [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 20, "")
 
-# ---------------------------------------------------------------- 5) edge cases
-t = msg("ا" * 3000, NEW)
-check("5b very long message does not crash", True, t[:60])
-t = cb("card:gone-listing", NEW)
-check("5c stale button on a missing listing is handled", "مش موجود" in t, t[:80])
-t = msg("/start", NEW)
-check("5e start still shows the menu", "أهلاً بيك" in t or "اختار" in t, t[:80])
+    # ---------------------------------------------------------------- 5) edge cases
+    t = msg("ا" * 3000, NEW)
+    check("5b very long message does not crash", True, t[:60])
+    t = cb("card:gone-listing", NEW)
+    check("5c stale button on a missing listing is handled", "مش موجود" in t, t[:80])
+    t = msg("/start", NEW)
+    check("5e start still shows the menu", "أهلاً بيك" in t or "اختار" in t, t[:80])
 
-# ---------------------------------------------------------------- report
-print("=== QA RESULTS ===")
-fails = 0
-for name, ok, detail in RESULTS:
-    print(("PASS  " if ok else "FAIL  ") + name + (("  | " + detail) if (detail and not ok) else ""))
-    if not ok:
-        fails += 1
-print("\n%d checks, %d failed" % (len(RESULTS), fails))
+    # ---------------------------------------------------------------- report
+    print("=== QA RESULTS ===")
+    fails = 0
+    for name, ok, detail in RESULTS:
+        print(("PASS  " if ok else "FAIL  ") + name + (("  | " + detail) if (detail and not ok) else ""))
+        if not ok:
+            fails += 1
+    print("\n%d checks, %d failed" % (len(RESULTS), fails))
+
+
+if __name__ == '__main__':
+    run()

@@ -1,0 +1,275 @@
+# English texts for the Ehalaty bot.
+# Key = the Arabic text used in the code, value = the English text.
+# A missing key falls back to the Arabic, so a gap never shows an empty message.
+EN = {
+    "⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي.":
+        "⏰ The owner has 24 hours to review; after that it is approved automatically.",
+    "قناة": "Channel",
+    "جروب": "Group",
+    "بوت": "Bot",
+    "شغال": "Active",
+    "موقوف": "Paused",
+    "خلص": "Completed",
+    "مستني صاحب الإعلان (٢٤ ساعة)": "Waiting for the owner (24h)",
+    "اتقبل ✅": "Approved ✅",
+    "اترفض ❌": "Rejected ❌",
+    "البوت مش عضو أو مش أدمن في القناة": "The bot is not a member or not an admin in the channel",
+    "أهلاً بيك في <b>إحالاتي</b> 🤝\nمنصة تبادل إحالات: انشر إعلان قناتك أو جروبك أو بوتك، واعمل مهام الأعضاء التانيين واجمع نقاط.\n\nرصيدك: <b>%s</b> نقطة\nالنشر بيكلف %s نقطة، والمكافأة بتتحجز من رصيدك.\n\nاختار من القايمة تحت 👇":
+        "Welcome to <b>Ehalaty</b> 🤝\nA referral exchange: publish your channel, group or bot, do other members' tasks and collect points.\n\nYour balance: <b>%s</b> points\nPublishing costs %s points, and the reward is held from your balance.\n\nPick from the menu below 👇",
+    " 👤 <b>(إعلانك)</b>": " 👤 <b>(your listing)</b>",
+    "%s <b>%s</b>%s · %s نقطة\n<i>%s</i>\nالمطلوب: %s\nاللينك: https://t.me/%s%s":
+        "%s <b>%s</b>%s · %s points\n<i>%s</i>\nRequired: %s\nLink: https://t.me/%s%s",
+    "\n\n👇 دوس على الإعلان اللي عايز تعمله.": "\n\n👇 Tap the listing you want to do.",
+    "💰 <b>رصيدك: %s نقطة</b>\n\nإعلاناتك الشغالة: %s\n":
+        "💰 <b>Your balance: %s points</b>\n\nYour active listings: %s\n",
+    "\nمفيش إعلانات ليك لسه.": "\nYou have no listings yet.",
+    "من غير حد أقصى لعدد الدعوات، وكل حساب بيتحسب مرة واحدة بس.":
+        "No limit on the number of invites, and each account counts once.",
+    "🔗 <b>لينك الإحالة بتاعك</b>\n\n<code>%s</code>\n\nأي حد يفتح اللينك ده ويسجّل في البوت، تاخد <b>%s نقطة</b>.\n%s":
+        "🔗 <b>Your referral link</b>\n\n<code>%s</code>\n\nAnyone who opens this link and signs up in the bot earns you <b>%s points</b>.\n%s",
+    "✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتتحول لك.":
+        "✅ <b>We got your proof</b>\n\nIt will be reviewed within 24 hours and we will tell you the result. If the owner does not review it within 24 hours, it is approved automatically and the points move to you.",
+    "📥 <b>إثبات جديد على «%s»</b>\n\nمن: <b>%s</b>\nالإثبات: %s\n\nالمكافأة: %s نقطة (محجوزة بالفعل).\nلو الإثبات صح، وافق والنقاط هتتحول له على طول.":
+        "📥 <b>New proof on «%s»</b>\n\nFrom: <b>%s</b>\nProof: %s\n\nReward: %s points (already held).\nIf the proof is good, approve and the points move to them right away.",
+    "⚙️ <b>%s</b>\n\nالنوع: %s\nالحالة: %s\nالمكافأة: %s نقطة (مش قابلة للتعديل)\nالمحجوز على الإعلان: %s نقطة\nاللينك: %s\n\nالمطلوب: %s":
+        "⚙️ <b>%s</b>\n\nType: %s\nStatus: %s\nReward: %s points (not editable)\nHeld on this listing: %s points\nLink: %s\n\nRequired: %s",
+    "\n\n🔒 ده إعلان دائم، مش بيتوقف ولا بيتمسح.":
+        "\n\n🔒 This is a permanent listing: it cannot be paused or deleted.",
+    "اسم الإعلان": "Listing name",
+    "الوصف / المطلوب من العضو": "Description / what the member must do",
+    "لينك القناة أو الجروب أو البوت": "Channel, group or bot link",
+    "✅ اتحفظ التعديل.": "✅ Change saved.",
+    "➕ <b>إعلان جديد</b>\n\nاختار نوع الإعلان:":
+        "➕ <b>New listing</b>\n\nChoose the listing type:",
+    "✍️ اكتب <b>اسم الإعلان</b> (من 2 لـ 80 حرف):":
+        "✍️ Send the <b>listing name</b> (2 to 80 characters):",
+    "اكتب /start عشان تبدأ من الأول.": "Send /start to start over.",
+    "✅ <b>الإعلان اتنشر</b>\n\n%s %s\nالمكافأة: %s نقطة للفرد\nعدد الأشخاص: %s\n\nاتخصم من رصيدك: %s نقطة (رسوم %s + %s × %s مكافأة)\nرصيدك دلوقتي: <b>%s</b> نقطة":
+        "✅ <b>Listing published</b>\n\n%s %s\nReward: %s points per member\nSlots: %s\n\nCharged from your balance: %s points (fee %s + %s × %s reward)\nYour balance now: <b>%s</b> points",
+    "👥 <b>مستلمو «%s»</b>\n\n%s\n\nلو حد فيهم غادر القناة/الجروب بعد ما خد المكافأة، دوس على اسمه: هنخصم منه ونرجّعلك النقاط، والبلاغ بيتسجل مرة واحدة لكل عضو.":
+        "👥 <b>Members of «%s»</b>\n\n%s\n\nIf any of them left the channel/group after taking the reward, tap their name: we charge them and return the points to you. Each member can be reported once.",
+    "متأكد إن <b>%s</b> غادر؟\n\nهنخصم %s نقطة من رصيده (أو اللي متاح عنده لو أقل) وترجعلك، والبلاغ بيتسجل مرة واحدة.":
+        "Are you sure <b>%s</b> left?\n\nWe will charge %s points from their balance (or whatever they have, if less) and return it to you. Each report is recorded once.",
+    "✅ اتسجل إن <b>%s</b> غادر.\n\nاتخصم <b>%s نقطة</b> ورجعت لرصيدك.":
+        "✅ Recorded that <b>%s</b> left.\n\n<b>%s points</b> were charged and returned to your balance.",
+    "مفيش لينك قناة صالح": "No valid channel link",
+    "البوت أدمن في القناة": "The bot is an admin in the channel",
+    "لسه مش شايفك مشترك في:\n%s\n\nاشترك وبعدين دوس «✅ تحققت» تاني.":
+        "I still do not see you subscribed to:\n%s\n\nSubscribe, then tap «✅ I checked» again.",
+    "🔒 <b>خطوة واحدة قبل ما تبدأ</b>\n\nعشان تستخدم بوت إحالاتي، لازم تكون مشترك في:\n%s\n\nاشترك الأول، وبعدين دوس «✅ تحققت».":
+        "🔒 <b>One step before you start</b>\n\nTo use the Ehalaty bot you must be subscribed to:\n%s\n\nSubscribe first, then tap «✅ I checked».",
+    "🏠 القائمة": "🏠 Menu",
+    "\n👥 متبقي <b>%s</b> من <b>%s</b>": "\n👥 <b>%s</b> of <b>%s</b> left",
+    "🔎 <b>نتايج البحث</b> في %s عن «%s»\nعدد النتايج: %s\n":
+        "🔎 <b>Search results</b> in %s for «%s»\nResults: %s\n",
+    "%s <b>%s</b>\nعدد الإعلانات الشغالة: %s\n":
+        "%s <b>%s</b>\nActive listings: %s\n",
+    "مفيش نتايج بالاسم ده. جرّب كلمة تانية.":
+        "No results for that name. Try another word.",
+    "مفيش إعلانات في القسم ده لسه. تقدر تنشر إعلانك انت الأول 👇":
+        "No listings in this section yet. You can publish yours first 👇",
+    "الإعلان ده مش موجود خلاص.": "This listing no longer exists.",
+    "⚠️ الإعلان ده %s دلوقتي.": "⚠️ This listing is %s now.",
+    "ده إعلانك انت، مش هتقدر تستلم مكافأته.":
+        "This is your own listing, you cannot take its reward.",
+    "\n\n📥 عندك <b>%s</b> إثبات مستني موافقتك.":
+        "\n\n📥 You have <b>%s</b> proofs waiting for your approval.",
+    "بحد أقصى %s دعوة في اليوم، وكل حساب بيتحسب مرة واحدة بس.":
+        "Up to %s invites per day, and each account counts once.",
+    "ده إعلانك انت.": "This is your own listing.",
+    "انت بعت إثبات على الإعلان ده قبل كده.":
+        "You already sent proof for this listing.",
+    "📝 <b>ابعت الإثبات</b> على «%s»\n\nاكتب اللي عملته (مثال: انضميت باسم @username واستنيت الموافقة)، أو ابعت لينك، أو ابعت صورة سكرين شوت.\n\nأول ما تبعت، صاحب الإعلان هيوصله إشعار ويوافق أو يرفض.\n\n⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي.":
+        "📝 <b>Send your proof</b> for «%s»\n\nWrite what you did (for example: joined as @username and waited for approval), send a link, or send a screenshot.\n\nAs soon as you send it, the owner is notified and can approve or reject.\n\n⏰ The owner has 24 hours to review; after that it is approved automatically.",
+    "صورة إثبات مبعوتة على تيليجرام": "Proof image sent on Telegram",
+    "اكتب الإثبات أو ابعت صورة، لو سمحت.": "Write the proof or send an image, please.",
+    "عضو": "Member",
+    "📥 مفيش إثباتات مستنية منك دلوقتي.": "📥 You have no proofs waiting right now.",
+    "📥 <b>الطلبات المستنية</b>\n\n": "📥 <b>Pending requests</b>\n\n",
+    "الطلب ده مش على إعلانك.": "That request is not on your listing.",
+    "العضو": "The member",
+    "✅ <b>وافقت على إثبات %s</b> على «%s»\n\nاتحول <b>%s نقطة</b> من رصيدك المحجوز ليه.\nرصيدك دلوقتي: <b>%s</b> نقطة":
+        "✅ <b>You approved %s's proof</b> on «%s»\n\n<b>%s points</b> moved from your held balance to them.\nYour balance now: <b>%s</b> points",
+    "🎉 <b>اتقبل إثباتك</b> على «%s»\n\nاتضاف لرصيدك <b>%s نقطة</b>.":
+        "🎉 <b>Your proof was approved</b> on «%s»\n\n<b>%s points</b> were added to your balance.",
+    "🧾 لسه مابعتش أي إثبات.\n\nافتح قسم، اختار إعلان، وابعت إثباتك.":
+        "🧾 You have not sent any proof yet.\n\nOpen a section, pick a listing and send your proof.",
+    "🧾 <b>مطالباتي</b>\n\n": "🧾 <b>My claims</b>\n\n",
+    "الإعلان ده مش بتاعك.": "That listing is not yours.",
+    "القيمة": "Value",
+    "✏️ اكتب <b>%s</b> الجديد (من %s لـ %s حرف).\n\nالحالي: <code>%s</code>":
+        "✏️ Send the new <b>%s</b> (%s to %s characters).\n\nCurrent: <code>%s</code>",
+    "🗑️ متأكد إنك عايز تمسح «%s»؟\n\nالمكافأة المحجوزة (%s نقطة) هترجع لرصيدك، والإعلان هيختفي من الأقسام.":
+        "🗑️ Delete «%s»?\n\nThe held reward (%s points) goes back to your balance and the listing disappears from the sections.",
+    "🗑️ اتمسح «%s».\n\n%s\nرصيدك دلوقتي: <b>%s</b> نقطة":
+        "🗑️ «%s» was deleted.\n\n%s\nYour balance now: <b>%s</b> points",
+    "🔎 اكتب كلمة تدور بيها في %s (اسم الإعلان أو المطلوب منك).":
+        "🔎 Type a word to search %s (the listing name or what it asks for).",
+    "اكتب كلمتين على الأقل للبحث.": "Type at least two characters to search.",
+    "مش فاهم الرسالة دي 🤔\n\nدوس «🏠 القائمة» تحت عشان تشوف الأقسام، أو اكتب /start.":
+        "I did not understand that 🤔\n\nTap «🏠 Menu» below to see the sections, or send /start.",
+    "🔗 <b>خطوة 2 من 5 — اللينك</b>\n\nابعت لينك القناة/الجروب/البوت أو اليوزر (@name):":
+        "🔗 <b>Step 2 of 5 — the link</b>\n\nSend the channel/group/bot link or the username (@name):",
+    "📝 <b>خطوة 3 من 5 — المطلوب</b>\n\nاكتب المطلوب من العضو (مثال: انضم للقناة واستنى الموافقة):":
+        "📝 <b>Step 3 of 5 — what is required</b>\n\nWrite what the member must do (for example: join the channel and wait for approval):",
+    "لسه محدش استلم مكافأة الإعلان ده.":
+        "Nobody has received this listing's reward yet.",
+    "البلاغ ده اتسجل قبل كده.": "That report was already recorded.",
+    "العضو ده ما استلمش مكافأة الإعلان ده.":
+        "That member did not receive this listing's reward.",
+    "تمام ✅": "Done ✅",
+    "اتحوّلت النقاط ✅": "Points moved ✅",
+    "اتلغى.": "Cancelled.",
+    "الأوامر: /start للقائمة، /balance للرصيد، /invite للينك الإحالة.":
+        "Commands: /start for the menu, /balance for your balance, /invite for your referral link.",
+    "مش قادر أوصل للقناة (%s)": "I cannot reach the channel (%s)",
+    "البوت مش عضو في القناة": "The bot is not a member of the channel",
+    "البوت متطرد من القناة": "The bot was removed from the channel",
+    "البوت عضو بس مش أدمن": "The bot is a member but not an admin",
+    "⏰ <b>اتوافق على إثباتك تلقائيًا</b>\n\nإعلان «%s»: صاحب الإعلان مامراجعش خلال %s ساعة، فالنظام قبل إثباتك واتضاف لرصيدك <b>%s نقطة</b>.":
+        "⏰ <b>Your proof was approved automatically</b>\n\nListing «%s»: the owner did not review it within %s hours, so the system accepted your proof and added <b>%s points</b> to your balance.",
+    "⏰ <b>طلب اتوافق تلقائيًا على «%s»</b>\n\nعدّت %s ساعة من غير مراجعة، فاتوافق على إثبات العضو تلقائيًا واتخصم <b>%s نقطة</b> من المبلغ المحجوز.":
+        "⏰ <b>A request was approved automatically on «%s»</b>\n\n%s hours passed without a review, so the member's proof was approved automatically and <b>%s points</b> were taken from the held amount.",
+    "البوت مش أدمن في القناة دلوقتي": "The bot is not an admin in the channel right now",
+    "⚠️ <b>فحص الاشتراك واقف في قناة</b>\n\nمش قادر أشوف مين مشترك في <code>%s</code>. ضيف @EhalatyaiBot أدمن في القناة دي عشان الفحص يشتغل.\nلحد ما تعملها، القناة دي مش بتقفل حد.":
+        "⚠️ <b>The subscription check is off in a channel</b>\n\nI cannot see who is subscribed to <code>%s</code>. Add @EhalatyaiBot as an admin in that channel so the check works.\nUntil then, that channel does not block anyone.",
+    "✅ تحققت": "✅ I checked",
+    "📣 قنوات": "📣 Channels",
+    "👥 جروبات": "👥 Groups",
+    "🤖 بوتات": "🤖 Bots",
+    "➕ انشر إعلان": "➕ Publish a listing",
+    "💰 رصيدي": "💰 My balance",
+    "🔗 لينك الإحالة": "🔗 Referral link",
+    "🌐 الموقع": "🌐 Website",
+    "⬅️ السابق": "⬅️ Back",
+    "صفحة %s من %s": "Page %s of %s",
+    "التالي ➡️": "Next ➡️",
+    "حصلت مشكلة في فتح حسابك. جرّب تاني بعد شوية.":
+        "Something went wrong opening your account. Try again in a moment.",
+    "مش قادر أجيب الإعلانات دلوقتي. جرّب تاني.":
+        "I cannot load the listings right now. Try again.",
+    "📨 انت بعت إثبات على الإعلان ده قبل كده، استنى صاحب الإعلان.":
+        "📨 You already sent proof for this listing, wait for the owner.",
+    "🔗 افتح اللينك": "🔗 Open the link",
+    "🔙 رجوع للقسم": "🔙 Back to the section",
+    "🧾 مطالباتي": "🧾 My claims",
+    "انضم لبوت إحالاتي وسجّل من اللينك ده":
+        "Join the Ehalaty bot and sign up with this link",
+    "📤 شارك اللينك": "📤 Share the link",
+    "🌐 افتح الموقع": "🌐 Open the website",
+    "🎁 اتسجلت إحالتك، وأهلاً بيك في إحالاتي.":
+        "🎁 Your referral is registered. Welcome to Ehalaty.",
+    "الإعلان ده %s دلوقتي.": "This listing is %s now.",
+    " (ومعاها صورة)": " (with an image)",
+    "✅ موافقة": "✅ Approve",
+    "❌ رفض": "❌ Reject",
+    "ℹ️ اتسجل إثباتك، بس صاحب الإعلان مش متوصل بالبوت دلوقتي فمش هيوصله إشعار — الطلب ظاهر له على الموقع وهيتراجع من هناك.":
+        "ℹ️ Your proof was recorded, but the owner is not connected to the bot right now, so no notification goes out. The request is visible to them on the website and will be reviewed there.",
+    "• <b>%s</b> على «%s» · %s نقطة\n   %s":
+        "• <b>%s</b> on «%s» · %s points\n   %s",
+    "🔙 رصيدي": "🔙 My balance",
+    "الطلب ده اتحسم قبل كده (%s).": "That request was already settled (%s).",
+    "اترفض من صاحب الإعلان": "Rejected by the listing owner",
+    "❌ <b>رفضت إثبات %s</b> على «%s»\n\nالمكافأة لسه محجوزة على الإعلان، ولسه ممكن عضو تاني يستلمها. لو عايز ترجّع النقاط لرصيدك، امسح الإعلان من «رصيدي».":
+        "❌ <b>You rejected %s's proof</b> on «%s»\n\nThe reward stays held on the listing, and another member can still claim it. If you want the points back, delete the listing from «My balance».",
+    "❌ <b>اترفض إثباتك</b> على «%s»\n\nلو شايف إن ده غلط، كلّم صاحب الإعلان.":
+        "❌ <b>Your proof was rejected</b> on «%s»\n\nIf you think this is wrong, contact the listing owner.",
+    "المكافأة مش محجوزة على الإعلان ده، فمش هينفع أحوّلها.":
+        "The reward is not held on this listing, so I cannot move it.",
+    "• %s — <b>%s</b>\n   %s · %s نقطة": "• %s — <b>%s</b>\n   %s · %s points",
+    "✏️ تعديل الاسم": "✏️ Edit name",
+    "📝 تعديل الوصف": "📝 Edit description",
+    "🔗 تعديل اللينك": "🔗 Edit link",
+    "👥 المستلمون": "👥 Members",
+    "قصير أوي، اكتبه كامل (من %s حرف).": "Too short, write it in full (at least %s characters).",
+    "طويل أوي، خليه في حدود %s حرف.": "Too long, keep it within %s characters.",
+    "⚠️ مش قادر أحفظ التعديل دلوقتي. جرّب تاني.":
+        "⚠️ I cannot save the change right now. Try again.",
+    "الإعلان ده دائم، مش بيتوقف.": "This listing is permanent, it cannot be paused.",
+    "الإعلان ده اتدفعت مكافأته لعضو، فمش بيتشال.":
+        "This listing already paid its reward to a member, so it cannot be deleted.",
+    "مش قادر أدور دلوقتي. جرّب تاني.": "I cannot search right now. Try again.",
+    "مش قادر أدور دلوقتي.": "I cannot search right now.",
+    "📣 قناة": "📣 Channel",
+    "👥 جروب": "👥 Group",
+    "🤖 بوت": "🤖 Bot",
+    "لو بتحدد <b>عدد الأشخاص</b>، لازم تكون جوّه «➕ انشر إعلان» الأول.\n\nدوس «➕ انشر إعلان» وامشي في الخطوات، أو «🏠 القائمة» لو عايز تشوف الأقسام.":
+        "If you are setting the <b>number of slots</b>, start from «➕ Publish a listing» first.\n\nTap «➕ Publish a listing» and follow the steps, or «🏠 Menu» to see the sections.",
+    "الاسم قصير، اكتبه كامل.": "The name is too short, write it in full.",
+    "اللينك قصير، اكتبه كامل.": "The link is too short, send it in full.",
+    "اكتب المطلوب من العضو.": "Write what the member must do.",
+    "💎 <b>خطوة 4 من 5 — المكافأة</b>\n\nاكتب مكافأة الفرد بالنقاط (أقل حاجة %s، مثال: %s).\nالنشر بيكلف %s نقطة، والمكافأة بتتحجز من رصيدك بعدد الأشخاص.":
+        "💎 <b>Step 4 of 5 — the reward</b>\n\nSend the reward per member in points (minimum %s, for example: %s).\nPublishing costs %s points, and the reward is held from your balance for each slot.",
+    "👥 <b>خطوة 5 من 5 — عدد الأشخاص</b>\n\nاكتب عدد الأشخاص المطلوب (من 1 لـ %s).\nالإجمالي اللي هيتخصم = العدد × %s + %s رسوم نشر.":
+        "👥 <b>Step 5 of 5 — number of slots</b>\n\nSend the number of members needed (1 to %s).\nTotal charged = slots × %s + %s publishing fee.",
+    "مش قادر أجيب المستلمين دلوقتي.": "I cannot load the members right now.",
+    "🔙 رجوع": "🔙 Back",
+    "أيوه، غادر": "Yes, they left",
+    "لو عايز تبعت صورة كإثبات، اختار الإعلان الأول ودوس «✅ تم».":
+        "To send an image as proof, pick the listing first and tap «✅ Done».",
+    "🔎 بحث في %s": "🔎 Search in %s",
+    "لو عملت اللي مطلوب، دوس «✅ تم» وابعت الإثبات.\n\n":
+        "If you did what is required, tap «✅ Done» and send your proof.\n\n",
+    "✅ تم — هبعت الإثبات": "✅ Done — I'll send proof",
+    "⚙️ إدارة الإعلان": "⚙️ Manage listing",
+    "إلغاء": "Cancel",
+    "الإعلان ده اتقفل خلاص.": "This listing is already closed.",
+    "⚠️ مش قادر أرفض الطلب دلوقتي. جرّب تاني.":
+        "⚠️ I cannot reject the request right now. Try again.",
+    "رصيدك مش كافي لتغطية المكافأة.": "Your balance does not cover the reward.",
+    "مش قادر أوافق على الطلب دلوقتي. جرّب تاني.":
+        "I cannot approve the request right now. Try again.",
+    "📥 المستني": "📥 Pending",
+    "وصلت للحد الأقصى من الإعلانات الشغالة، وقّف واحد تاني الأول.":
+        "You reached the maximum active listings, pause one first.",
+    "مش قادر أغيّر حالة الإعلان دلوقتي.":
+        "I cannot change the listing status right now.",
+    "أيوه امسحه": "Yes, delete it",
+    "لأ، رجوع": "No, back",
+    "الإعلان ده دائم، مش بيتمسح.": "This listing is permanent, it cannot be deleted.",
+    "مش قادر أمسح الإعلان دلوقتي.": "I cannot delete the listing right now.",
+    "ماكانش في نقاط محجوزة عليه.": "Nothing was held on it.",
+    "⚠️ <b>رصيدك مش كافي للنشر</b>\n\nأقل إعلان بيكلف <b>%s</b> نقطة (رسوم %s + أقل مكافأة %s).\nالمتاح: <b>%s</b> نقطة.\n\nاعمل مهام عند أعضاء تانيين الأول، وبعدين ارجع انشر.":
+        "⚠️ <b>Your balance is not enough to publish</b>\n\nThe cheapest listing costs <b>%s</b> points (fee %s + minimum reward %s).\nAvailable: <b>%s</b> points.\n\nDo other members' tasks first, then come back and publish.",
+    "المكافأة لازم تكون بين %s و 100000 نقطة.":
+        "The reward must be between %s and 100000 points.",
+    "العدد لازم يكون بين 1 و %s.": "The number must be between 1 and %s.",
+    "⚠️ <b>رصيدك مش كافي</b>\n\nالمطلوب: <b>%s</b> نقطة (%s رسوم + %s × %s مكافأة)\nالمتاح: <b>%s</b> نقطة\n\nاكتب عدد أقل، أو اعمل مهام عند أعضاء تانيين الأول.":
+        "⚠️ <b>Not enough points</b>\n\nNeeded: <b>%s</b> points (%s fee + %s × %s reward)\nAvailable: <b>%s</b> points\n\nSend a smaller number, or do other members' tasks first.",
+    "رصيدك مش كافي. المطلوب %s نقطة والمتاح %s نقطة.":
+        "Your balance is not enough. Needed %s points, available %s points.",
+    "ℹ️ لو ضفت @EhalatyaiBot أدمن في القناة، هنفحص المستلمين تلقائيًا ونخصم من أي حد غادر. غير كده تقدر تبلّغ يدويًا من «رصيدي».":
+        "ℹ️ If you add @EhalatyaiBot as an admin in the channel, we check the members automatically and charge anyone who left. Otherwise you can report manually from «My balance».",
+    "• <b>%s</b> — غادر · اتخصم %s نقطة":
+        "• <b>%s</b> — left · %s points charged",
+    "• <b>%s</b> — استلم %s نقطة": "• <b>%s</b> — received %s points",
+    "مش قادر أسجل البلاغ دلوقتي.": "I cannot record the report right now.",
+    "👥 المستلمين": "👥 Members",
+    "💰 رصيدك: <b>%s</b> نقطة": "💰 Your balance: <b>%s</b> points",
+    "🚫 <b>%s</b> غادر «%s»\n\nاتخصم منه <b>%s نقطة</b> ورجعت لرصيدك تلقائيًا.":
+        "🚫 <b>%s</b> left «%s»\n\n<b>%s points</b> were charged from them and returned to your balance automatically.",
+    "%s%s · %s نقطة": "%s%s · %s points",
+    "%s %s · %s نقطة · %s": "%s %s · %s points · %s",
+    "📥 الطلبات المستنية (%s)": "📥 Pending requests (%s)",
+    "الإعلان ده خلص، عدد الأشخاص المطلوب اتكمل خلاص.":
+        "This listing is done, all the required slots are filled.",
+    "⏸️ إيقاف مؤقت": "⏸️ Pause",
+    "▶️ تشغيل تاني": "▶️ Resume",
+    "🗑️ حذف الإعلان": "🗑️ Delete listing",
+    "رجعتلك <b>%s نقطة</b> كانت محجوزة.":
+        "<b>%s points</b> that were held came back to you.",
+    "اكتب رقم صحيح، مثال: %s": "Send a valid number, for example: %s",
+    "اكتب رقم صحيح من 1 لـ %s.": "Send a valid number from 1 to %s.",
+    "أقل مكافأة مسموحة للمهمة %s نقطة.": "The minimum reward for a task is %s points.",
+    "وصلت للحد الأقصى من الإعلانات الشغالة. وقّف إعلان أو امسحه من «رصيدي».":
+        "You reached the maximum active listings. Pause or delete one from «My balance».",
+    "📣 اشترك: %s": "📣 Subscribe: %s",
+    "حسابك موقوف، كلّم مسؤول الموقع.": "Your account is suspended, contact the site admin.",
+    "حصلت مشكلة ومقدرتش أنشر الإعلان. جرّب تاني.":
+        "Something went wrong and the listing was not published. Try again.",
+    "🚫 %s غادر": "🚫 %s left",
+    "مش قادر أسجل الإثبات دلوقتي. جرّب تاني.":
+        "I cannot record the proof right now. Try again.",
+    '🌐 اللغة': '🌐 Language',
+    '✅ اتظبطت اللغة.': '✅ Language saved.',
+}

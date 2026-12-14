@@ -17,7 +17,7 @@ import psycopg2.extras
 
 from store import StoreError
 
-PROFILE_COLS = "id, display_name, points, invite_code, is_banned, telegram_username"
+PROFILE_COLS = "id, display_name, points, invite_code, is_banned, telegram_username, language"
 
 
 class PgStore:
@@ -203,6 +203,9 @@ class PgStore:
     def delete_listing(self, listing_id, actor_id):
         self._exec("select public.bot_delete_listing(%s, %s)", (listing_id, actor_id))
         return True
+
+    def set_language(self, user_id, lang):
+        self._exec("update public.profiles set language = %s, updated_at = now() where id = %s", (lang, user_id))
 
     # ---------- claims ----------
     def has_claim(self, user_id, listing_id):

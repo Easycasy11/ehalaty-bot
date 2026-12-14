@@ -1,62 +1,260 @@
-"""Offline smoke test: drives the bot handlers with a fake store and prints
-the messages it would send. No Telegram, no network."""
-import types, json
+"""Offline smoke test: drives the bot handlers with a fake store and prints the
+messages it would send. No Telegram, no network, no database."""
 import bot
 
 OUT = []
+POINTS = {"u1": 100, "u2": 80}
+CLAIMS = {}
+
 
 class FakeStore:
+    """Small stand-in for PgStore: same methods, in-memory state."""
+
     def __init__(self):
-        self.points = {"u1": 100}
-        self.created = []
+        self.listings = [
+            {"id": "l1", "title": "قناة Easy Cash", "type": "channel", "telegram_ref": "https://t.me/Easycash26",
+             "required_action": "انضم للقناة", "reward_points": 5, "is_pinned": True, "is_permanent": False,
+             "status": "active", "owner_id": "u2", "held_points": 5},
+            {"id": "l2", "title": "جروب تجربة", "type": "channel", "telegram_ref": "https://t.me/grp",
+             "required_action": "انضم للجروب", "reward_points": 7, "is_pinned": False, "is_permanent": False,
+             "status": "active", "owner_id": "u2", "held_points": 7},
+        ]
+        self.tg = {"u1": 555001, "u2": 555002}
+
+    # settings / people
     def limits(self):
-        return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 10, "max_listings": 5, "promo_reward": 50}
+        return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 10, "max_listings": 5,
+                "promo_reward": 50, "referral_cap": 50}
+
     def ensure_user(self, tg_id, username=None, first_name=None):
-        return {"id": "u1", "display_name": first_name or "عضو", "points": self.points["u1"], "invite_code": "FBA7FC77", "is_banned": False}
+        uid = "u2" if tg_id == 555002 else "u1"
+        return {"id": uid, "display_name": first_name or "عضو", "points": POINTS[uid],
+                "invite_code": "FBA7FC77", "is_banned": False}
+
     def profile(self, user_id):
-        return {"id": "u1", "display_name": "عضو", "points": self.points["u1"], "invite_code": "FBA7FC77", "is_banned": False}
+        return {"id": user_id, "display_name": "عضو", "points": POINTS[user_id],
+                "invite_code": "FBA7FC77", "is_banned": False}
+
+    def linked_profile(self, tg_id):
+        return None
+
+    def telegram_id_for(self, user_id):
+        return self.tg.get(user_id)
+
+    # listings
+    def listing(self, listing_id):
+        for row in self.listings:
+            if row["id"] == listing_id:
+                return dict(row)
+        return None
+
+    def listings_page(self, kind=None, q=None, offset=0, limit=5, exclude_owner=None):
+        rows = [r for r in self.listings if r["status"] == "active" and r["owner_id"] != exclude_owner
+                and (not kind or r["type"] == kind) and (not q or q in r["title"])]
+        return rows[offset:offset + limit]
+
+    def listings_total(self, kind=None, q=None, exclude_owner=None):
+        return len([r for r in self.listings if r["status"] == "active" and r["owner_id"] != exclude_owner
+                    and (not kind or r["type"] == kind) and (not q or q in r["title"])])
+
     def listings(self, kind=None, exclude_owner=None, limit=12):
-        return [{"id": "l1", "title": "قناة Easy Cash", "type": kind or "channel", "telegram_ref": "https://t.me/Easycash26",
-                 "required_action": "انضم للقناة", "reward_points": 5, "is_pinned": True}]
-    def counts(self):
-        return {"channel": 2, "group": 1, "bot": 10}
+        return self.listings_page(kind=kind, exclude_owner=exclude_owner, limit=limit)
+
     def my_listings(self, user_id):
-        return self.created
-    def invite_link(self, code):
-        return "https://easy-cash-exchange.surge.sh/?ref=%s" % code
+        return [r for r in self.listings if r["owner_id"] == user_id]
+
+    def counts(self):
+        return {"channel": 2, "group": 0, "bot": 0}
+
     def create_listing(self, user_id, kind, title, ref, action, reward):
-        cost = 15
-        self.points["u1"] -= cost
-        self.created.append({"id": "l9", "title": title, "type": kind, "reward_points": reward, "status": "active", "held_points": reward})
-        return [{"id": "l9", "title": title, "type": kind, "reward_points": reward}]
+        POINTS[user_id] -= 10 + reward
+        row = {"id": "l9", "title": title, "type": kind, "telegram_ref": ref, "required_action": action,
+               "reward_points": reward, "status": "active", "owner_id": user_id, "held_points": reward,
+               "is_permanent": False, "is_pinned": False}
+        self.listings.append(row)
+        return [dict(row)]
+
+    def update_listing(self, listing_id, actor_id, title, ref, action):
+        row = self.listing(listing_id)
+        row.update(title=title, telegram_ref=ref, required_action=action)
+        for i, r in enumerate(self.listings):
+            if r["id"] == listing_id:
+                self.listings[i] = row
+        return row
+
+    def set_listing_status(self, listing_id, actor_id, status):
+        row = self.listing(listing_id)
+        row["status"] = status
+        for i, r in enumerate(self.listings):
+            if r["id"] == listing_id:
+                self.listings[i] = row
+        return row
+
+    def delete_listing(self, listing_id, actor_id):
+        row = self.listing(listing_id)
+        POINTS[actor_id] += row.get("held_points") or 0
+        self.listings = [r for r in self.listings if r["id"] != listing_id]
+        return True
+
+    # claims
+    def has_claim(self, user_id, listing_id):
+        return any(c["listing_id"] == listing_id and c["claimant_id"] == user_id for c in CLAIMS.values())
+
+    def create_claim(self, user_id, listing_id, proof, image=None):
+        cid = "c%s" % (len(CLAIMS) + 1)
+        CLAIMS[cid] = {"id": cid, "listing_id": listing_id, "claimant_id": user_id, "status": "pending_review",
+                       "proof_text": proof, "proof_image_path": image, "created_at": "now", "reviewed_at": None,
+                       "left_reported_at": None, "clawback_points": 0}
+        return dict(CLAIMS[cid])
+
+    def claim(self, claim_id):
+        c = dict(CLAIMS[claim_id])
+        row = self.listing(c["listing_id"])
+        c.update(owner_id=row["owner_id"], title=row["title"], reward_points=row["reward_points"],
+                 display_name="عضو", claimant_points=POINTS[c["claimant_id"]])
+        return c
+
+    def approve_claim(self, claim_id, actor_id):
+        c = CLAIMS[claim_id]
+        row = self.listing(c["listing_id"])
+        c["status"] = "confirmed"
+        POINTS[c["claimant_id"]] += row["reward_points"]
+        row["held_points"] = 0
+        row["status"] = "completed"
+        return dict(c)
+
+    def reject_claim(self, claim_id, actor_id, reason=None):
+        CLAIMS[claim_id]["status"] = "rejected"
+        return dict(CLAIMS[claim_id])
+
+    def pending_claims(self, owner_id, limit=20):
+        out = []
+        for c in CLAIMS.values():
+            row = self.listing(c["listing_id"])
+            if row["owner_id"] == owner_id and c["status"] == "pending_review":
+                out.append({"id": c["id"], "listing_id": c["listing_id"], "proof_text": c["proof_text"],
+                            "title": row["title"], "reward_points": row["reward_points"],
+                            "display_name": "عضو", "claimant_id": c["claimant_id"]})
+        return out
+
+    def my_claims(self, user_id, limit=20):
+        out = []
+        for c in CLAIMS.values():
+            if c["claimant_id"] == user_id:
+                row = self.listing(c["listing_id"])
+                out.append({"id": c["id"], "status": c["status"], "proof_text": c["proof_text"],
+                            "title": row["title"], "reward_points": row["reward_points"], "type": row["type"]})
+        return out
+
+    def listing_claims(self, listing_id):
+        return [{"id": c["id"], "display_name": "عضو", "left_reported_at": c["left_reported_at"],
+                 "clawback_points": c["clawback_points"]}
+                for c in CLAIMS.values() if c["listing_id"] == listing_id and c["status"] == "confirmed"]
+
+    def report_left(self, claim_id, reporter_id):
+        CLAIMS[claim_id]["left_reported_at"] = "now"
+        return 5
+
+    def set_chat_status(self, listing_id, chat_id, is_admin, note):
+        return None
+
+    def invite_link(self, code):
+        return "https://t.me/EhalatyaiBot?start=%s" % code
+
+    def attribute_referral(self, user_id, code):
+        return "ok"
+
 
 def fake_call(method, **payload):
-    OUT.append((method, payload.get("text") or payload.get("callback_query_id") or ""))
+    OUT.append((method, payload.get("text") or payload.get("caption") or payload.get("callback_query_id") or ""))
     return {"message_id": 1}
+
 
 bot.store = FakeStore()
 bot.limits = bot.store.limits()
 bot.call = fake_call
+bot.send_photo = lambda chat_id, file_id, caption, keyboard=None: fake_call("sendPhoto", text=caption)
 
-user = {"id": 555001, "username": "tester", "first_name": "محمد"}
-bot.on_message({"chat": {"id": 1}, "from": user, "text": "/start"})
-bot.on_callback({"id": "cb1", "data": "list:bot", "from": user, "message": {"chat": {"id": 1}, "message_id": 7}})
-bot.on_callback({"id": "cb2", "data": "balance", "from": user, "message": {"chat": {"id": 1}, "message_id": 7}})
-bot.on_callback({"id": "cb3", "data": "invite", "from": user, "message": {"chat": {"id": 1}, "message_id": 7}})
-bot.on_callback({"id": "cb4", "data": "new", "from": user, "message": {"chat": {"id": 1}, "message_id": 7}})
-bot.on_callback({"id": "cb5", "data": "kind:group", "from": user, "message": {"chat": {"id": 1}, "message_id": 7}})
+MEMBER = {"id": 555001, "username": "tester", "first_name": "محمد"}
+OWNER = {"id": 555002, "username": "owner", "first_name": "صاحب الإعلان"}
+
+
+def cb(data, user, message_id=7):
+    return bot.on_callback({"id": "cb", "data": data, "from": user,
+                            "message": {"chat": {"id": user["id"]}, "message_id": message_id}})
+
+
+def msg(text, user, photo=None):
+    payload = {"chat": {"id": user["id"]}, "from": user, "text": text}
+    if photo:
+        payload["photo"] = [{"file_id": "small"}, {"file_id": "big"}]
+    return bot.on_message(payload)
+
+
+def texts():
+    return [t for m, t in OUT if m in ("sendMessage", "sendPhoto", "editMessageText")]
+
+
+# --- member: menu, sections, search, card, claim, proof
+msg("/start", MEMBER)
+cb("list:channel:0", MEMBER)
+cb("sfind:channel", MEMBER)
+msg("Easy", MEMBER)
+cb("list:channel:0", MEMBER)
+cb("card:l1", MEMBER)
+cb("claim:l1", MEMBER)
+msg("انضميت باسم @tester", MEMBER)
+
+# --- owner: sees the notification, opens the inbox and approves
+cb("inbox", OWNER)
+claim_id = list(CLAIMS)[0]
+cb("rvok:%s" % claim_id, OWNER)
+
+# --- member: notification and status
+cb("myclaims", MEMBER)
+
+# --- member claims the second listing, owner rejects it
+cb("card:l2", MEMBER)
+cb("claim:l2", MEMBER)
+msg("خلاص عملت المطلوب", MEMBER)
+second = list(CLAIMS)[1]
+cb("rvno:%s" % second, OWNER)
+cb("myclaims", MEMBER)
+
+# --- owner: manage a listing, edit the title, pause, resume, delete
+cb("balance", OWNER)
+cb("manage:l2", OWNER)
+cb("medit:l2:title", OWNER)
+msg("جروب تجربة 2", OWNER)
+cb("mtoggle:l2", OWNER)
+cb("mtoggle:l2", OWNER)
+cb("mdel:l2", OWNER)
+cb("mdelok:l2", OWNER)
+
+# --- publish flow
+cb("new", MEMBER)
+cb("kind:group", MEMBER)
 for line in ["قناة تجربة", "https://t.me/testchan", "انضم للقناة", "5"]:
-    bot.on_message({"chat": {"id": 1}, "from": user, "text": line})
+    msg(line, MEMBER)
 
 print("=== messages the bot produced ===")
 for method, text in OUT:
-    if method == "sendMessage":
-        print("--- sendMessage ---")
+    if method in ("sendMessage", "sendPhoto", "editMessageText"):
+        print("--- %s ---" % method)
         print(text)
 
 print("\n=== assertions ===")
-texts = [t for m, t in OUT if m == "sendMessage"]
-assert any("أهلاً بيك" in t for t in texts), "welcome missing"
-assert any("الإعلان اتنشر" in t for t in texts), "publish confirmation missing"
-assert bot.store.points["u1"] == 85, bot.store.points
-print("welcome, section, balance, invite, publish flow OK; balance 100 ->", bot.store.points["u1"])
+all_text = "\n".join(texts())
+assert "أهلاً بيك" in all_text, "welcome missing"
+assert "نتايج البحث" in all_text, "search results missing"
+assert "ابعت الإثبات" in all_text, "proof prompt missing"
+assert "إثبات جديد على" in all_text, "owner notification missing"
+assert "وافقت على إثبات" in all_text, "owner approval confirmation missing"
+assert "اتقبل إثباتك" in all_text, "member approval notification missing"
+assert "اترفض إثباتك" in all_text, "member rejection notification missing"
+assert "رفضت إثبات" in all_text, "owner rejection confirmation missing"
+assert "الإعلان اتنشر" in all_text, "publish confirmation missing"
+assert "اتمسح" in all_text, "delete confirmation missing"
+assert POINTS["u1"] == 100 + 5 - 15, POINTS          # earned 5 on l1, published a 5-point listing
+assert POINTS["u2"] == 80 + 7, POINTS                # got the 7-point hold of the deleted listing back
+print("all flows OK; member points:", POINTS["u1"], "owner points:", POINTS["u2"])

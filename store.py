@@ -123,7 +123,7 @@ class Store:
         return self._link(tg_id, user_id, username) if prof else None
 
     # ---------- listings ----------
-    LISTING_FIELDS = "id,title,type,telegram_ref,required_action,reward_points,created_at,owner_id,is_pinned,status"
+    LISTING_FIELDS = ("id,title,type,telegram_ref,required_action,reward_points,created_at,owner_id,is_pinned,is_permanent,status,held_points,note")
 
     def listings(self, kind=None, exclude_owner=None, limit=12):
         params = {"status": "eq.active", "select": self.LISTING_FIELDS,
@@ -154,8 +154,8 @@ class Store:
     def my_listings(self, user_id):
         return self._select("listings", {
             "owner_id": "eq.%s" % user_id,
-            "select": "id,title,type,reward_points,status,held_points",
-            "order": "created_at.desc", "limit": "20",
+            "select": "id,title,type,telegram_ref,required_action,reward_points,status,held_points,is_permanent,is_pinned,created_at",
+            "order": "created_at.desc", "limit": "30",
         })
 
     def listing_claims(self, listing_id):
@@ -227,3 +227,101 @@ class Store:
 
     def attribute_referral(self, user_id, code):
         return self._rpc("bot_attribute_referral", {"p_user": user_id, "p_code": code})
+
+    # ---------- sections with search and pages (reward loop release) ----------
+    def listings_page(self, kind=None, q=None, offset=0, limit=5, exclude_owner=None):
+        params = {"status": "eq.active", "select": self.LISTING_FIELDS,
+                  "order": "is_pinned.desc,created_at.desc",
+                  "limit": str(limit), "offset": str(offset)}
+        if kind:
+            params["type"] = "eq.%s" % kind
+        if exclude_owner:
+            params["owner_id"] = "neq.%s" % exclude_owner
+        if q:
+            params["or"] = "(title.ilike.%%*%s*,required_action.ilike.%%*%s*)" % (q, q)
+        return self._select("listings", params)
+
+    def listings_total(self, kind=None, q=None, exclude_owner=None):
+        params = {"status": "eq.active", "select": "id", "limit": "1000"}
+        if kind:
+            params["type"] = "eq.%s" % kind
+        if exclude_owner:
+            params["owner_id"] = "neq.%s" % exclude_owner
+        if q:
+            params["or"] = "(title.ilike.%%*%s*,required_action.ilike.%%*%s*)" % (q, q)
+        return len(self._select("listings", params))
+
+    # ---------- reward loop ----------
+    def has_claim(self, user_id, listing_id):
+        rows = self._select("claims", {"listing_id": "eq.%s" % listing_id,
+                                       "claimant_id": "eq.%s" % user_id, "select": "id", "limit": "1"})
+        return bool(rows)
+
+    def create_claim(self, user_id, listing_id, proof, image=None):
+        return self._rpc("bot_create_claim", {"p_user": user_id, "p_listing": listing_id,
+                                              "p_proof": proof, "p_image": image})
+
+    def claim(self, claim_id):
+        rows = self._select("claims", {
+            "id": "eq.%s" % claim_id,
+            "select": "id,listing_id,claimant_id,status,proof_text,proof_image_path,created_at,reviewed_at,"
+                      "left_reported_at,clawback_points,listings(owner_id,title,reward_points),"
+                      "profiles(display_name,points)"})
+        if not rows:
+            return None
+        r = rows[0]
+        lst = r.pop("listings", None) or {}
+        prof = r.pop("profiles", None) or {}
+        r.update(owner_id=lst.get("owner_id"), title=lst.get("title"),
+                 reward_points=lst.get("reward_points"), display_name=prof.get("display_name"),
+                 claimant_points=prof.get("points"))
+        return r
+
+    def approve_claim(self, claim_id, actor_id):
+        return self._rpc("bot_approve_claim", {"p_claim": claim_id, "p_actor": actor_id})
+
+    def reject_claim(self, claim_id, actor_id, reason=None):
+        return self._rpc("bot_reject_claim", {"p_claim": claim_id, "p_actor": actor_id, "p_reason": reason})
+
+    def pending_claims(self, owner_id, limit=20):
+        mine = self._select("listings", {"owner_id": "eq.%s" % owner_id, "select": "id"})
+        ids = [m["id"] for m in mine]
+        if not ids:
+            return []
+        rows = self._select("claims", {
+            "listing_id": "in.(%s)" % ",".join(ids), "status": "eq.pending_review",
+            "select": "id,listing_id,proof_text,created_at,profiles(display_name),listings(title,reward_points)",
+            "order": "created_at.asc", "limit": str(limit)})
+        out = []
+        for r in rows or []:
+            lst = r.pop("listings", None) or {}
+            prof = r.pop("profiles", None) or {}
+            r.update(title=lst.get("title"), reward_points=lst.get("reward_points"),
+                     display_name=prof.get("display_name"))
+            out.append(r)
+        return out
+
+    def my_claims(self, user_id, limit=20):
+        rows = self._select("claims", {
+            "claimant_id": "eq.%s" % user_id,
+            "select": "id,status,proof_text,created_at,reviewed_at,listings(title,reward_points,type)",
+            "order": "created_at.desc", "limit": str(limit)})
+        out = []
+        for r in rows or []:
+            lst = r.pop("listings", None) or {}
+            r.update(title=lst.get("title"), reward_points=lst.get("reward_points"), type=lst.get("type"))
+            out.append(r)
+        return out
+
+    # ---------- owner edits ----------
+    def update_listing(self, listing_id, actor_id, title, ref, action):
+        return self._rpc("bot_update_listing", {"p_id": listing_id, "p_actor": actor_id,
+                                                "p_title": title, "p_ref": ref, "p_action": action})
+
+    def set_listing_status(self, listing_id, actor_id, status):
+        return self._rpc("bot_set_listing_status", {"p_id": listing_id, "p_actor": actor_id,
+                                                    "p_status": status})
+
+    def delete_listing(self, listing_id, actor_id):
+        self._rpc("bot_delete_listing", {"p_id": listing_id, "p_actor": actor_id})
+        return True

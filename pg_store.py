@@ -4,6 +4,9 @@ Same interface as store.Store, but talks to the database with psycopg2 instead
 of the REST API, so the only secret it needs is the database password
 (DATABASE_URL). Useful when a host gives you no service-role key, or for
 running the bot from a machine that only has the database password.
+
+Every write that moves points goes through a SQL function in sql/, so the bot
+and the website share one set of rules and one ledger.
 """
 import os
 import secrets
@@ -83,10 +86,11 @@ class PgStore:
         name = (first_name or "عضو").strip()[:40] or "عضو"
         row = self._one(
             "insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,"
-            " raw_app_meta_data, raw_user_meta_data, created_at, updated_at)"
+            " raw_app_meta_data, raw_user_meta_data, confirmation_token, recovery_token,"
+            " email_change, email_change_token_new, email_change_token_current, created_at, updated_at)"
             " values (gen_random_uuid(), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',"
             " %s, crypt(%s, gen_salt('bf')), now(), '{\"provider\":\"email\",\"providers\":[\"email\"]}',"
-            " jsonb_build_object('display_name', %s::text), now(), now()) returning id",
+            " jsonb_build_object('display_name', %s::text), '', '', '', '', '', now(), now()) returning id",
             (email, password, name),
         )
         if not row:
@@ -107,21 +111,46 @@ class PgStore:
         )
         return self.profile(user_id)
 
-    # ---------- listings ----------
-    LISTING_COLS = "id, title, type, telegram_ref, required_action, reward_points, created_at, owner_id, is_pinned, status"
+    def telegram_id_for(self, user_id):
+        row = self._one("select telegram_id from public.bot_links where user_id = %s limit 1", (user_id,))
+        return row["telegram_id"] if row else None
 
-    def listings(self, kind=None, exclude_owner=None, limit=12):
-        sql = "select %s from public.listings where status = 'active'" % self.LISTING_COLS
-        params = []
+    # ---------- listings: reading ----------
+    LISTING_COLS = ("id, title, type, telegram_ref, required_action, reward_points, created_at,"
+                    " owner_id, is_pinned, is_permanent, status, held_points, note")
+
+    def _where(self, kind=None, q=None, exclude_owner=None, active_only=True):
+        clauses, params = [], []
+        if active_only:
+            clauses.append("l.status = 'active'")
         if kind:
-            sql += " and type = %s"
+            clauses.append("l.type = %s")
             params.append(kind)
         if exclude_owner:
-            sql += " and owner_id <> %s"
+            clauses.append("l.owner_id <> %s")
             params.append(exclude_owner)
-        sql += " order by is_pinned desc, created_at desc limit %s"
-        params.append(limit)
-        return self._all(sql, tuple(params))
+        if q:
+            clauses.append("(l.title ilike %s or l.required_action ilike %s or l.telegram_ref ilike %s)")
+            like = "%" + q + "%"
+            params.extend([like, like, like])
+        where = (" where " + " and ".join(clauses)) if clauses else ""
+        return where, params
+
+    def listings_page(self, kind=None, q=None, offset=0, limit=5, exclude_owner=None):
+        where, params = self._where(kind, q, exclude_owner)
+        sql = ("select l.id, l.title, l.type, l.telegram_ref, l.required_action, l.reward_points,"
+               " l.is_pinned, l.is_permanent, l.status, l.owner_id"
+               " from public.listings l" + where +
+               " order by l.is_pinned desc, l.created_at desc limit %s offset %s")
+        return self._all(sql, tuple(params + [limit, offset]))
+
+    def listings_total(self, kind=None, q=None, exclude_owner=None):
+        where, params = self._where(kind, q, exclude_owner)
+        row = self._one("select count(*) as n from public.listings l" + where, tuple(params))
+        return int(row["n"]) if row else 0
+
+    def listings(self, kind=None, exclude_owner=None, limit=12):
+        return self.listings_page(kind=kind, exclude_owner=exclude_owner, limit=limit)
 
     def counts(self):
         rows = self._all("select type::text as t, count(*) as n from public.listings where status = 'active' group by 1")
@@ -133,17 +162,77 @@ class PgStore:
     def listing(self, listing_id):
         return self._one("select %s from public.listings where id = %%s" % self.LISTING_COLS, (listing_id,))
 
+    def my_listings(self, user_id):
+        return self._all(
+            "select id, title, type, telegram_ref, required_action, reward_points, status,"
+            " held_points, is_permanent, is_pinned, created_at"
+            " from public.listings where owner_id = %s order by created_at desc limit 30", (user_id,))
+
+    # ---------- listings: writing ----------
     def create_listing(self, user_id, kind, title, ref, action, reward):
         row = self._one(
-            "select (public.bot_create_listing(%s, %s::public.listing_type, %s, %s, %s, %s)).*",
+            "select * from public.bot_create_listing(%s, %s::public.listing_type, %s, %s, %s, %s)",
             (user_id, kind, title, ref, action, int(reward)),
         )
         return [row] if row else None
 
-    def my_listings(self, user_id):
+    def update_listing(self, listing_id, actor_id, title, ref, action):
+        return self._one(
+            "select * from public.bot_update_listing(%s, %s, %s, %s, %s)",
+            (listing_id, actor_id, title, ref, action),
+        )
+
+    def set_listing_status(self, listing_id, actor_id, status):
+        return self._one(
+            "select * from public.bot_set_listing_status(%s, %s, %s::public.listing_status)",
+            (listing_id, actor_id, status),
+        )
+
+    def delete_listing(self, listing_id, actor_id):
+        self._exec("select public.bot_delete_listing(%s, %s)", (listing_id, actor_id))
+        return True
+
+    # ---------- claims ----------
+    def has_claim(self, user_id, listing_id):
+        row = self._one("select 1 from public.claims where listing_id = %s and claimant_id = %s limit 1",
+                        (listing_id, user_id))
+        return row is not None
+
+    def create_claim(self, user_id, listing_id, proof, image=None):
+        return self._one(
+            "select * from public.bot_create_claim(%s, %s, %s, %s)",
+            (user_id, listing_id, proof, image),
+        )
+
+    def claim(self, claim_id):
+        return self._one(
+            "select c.id, c.listing_id, c.claimant_id, c.status, c.proof_text, c.proof_image_path,"
+            " c.created_at, c.reviewed_at, c.left_reported_at, c.clawback_points,"
+            " l.owner_id, l.title, l.reward_points, p.display_name, p.points as claimant_points"
+            " from public.claims c join public.listings l on l.id = c.listing_id"
+            " join public.profiles p on p.id = c.claimant_id where c.id = %s", (claim_id,))
+
+    def approve_claim(self, claim_id, actor_id):
+        return self._one("select * from public.bot_approve_claim(%s, %s)", (claim_id, actor_id))
+
+    def reject_claim(self, claim_id, actor_id, reason=None):
+        return self._one("select * from public.bot_reject_claim(%s, %s, %s)", (claim_id, actor_id, reason))
+
+    def pending_claims(self, owner_id, limit=20):
         return self._all(
-            "select id, title, type, reward_points, status, held_points from public.listings"
-            " where owner_id = %s order by created_at desc limit 20", (user_id,))
+            "select c.id, c.listing_id, c.proof_text, c.created_at, l.title, l.reward_points,"
+            " p.display_name, p.id as claimant_id"
+            " from public.claims c join public.listings l on l.id = c.listing_id"
+            " join public.profiles p on p.id = c.claimant_id"
+            " where l.owner_id = %s and c.status = 'pending_review'"
+            " order by c.created_at asc limit %s", (owner_id, limit))
+
+    def my_claims(self, user_id, limit=20):
+        return self._all(
+            "select c.id, c.status, c.proof_text, c.created_at, c.reviewed_at,"
+            " l.title, l.reward_points, l.type"
+            " from public.claims c join public.listings l on l.id = c.listing_id"
+            " where c.claimant_id = %s order by c.created_at desc limit %s", (user_id, limit))
 
     def listing_claims(self, listing_id):
         return self._all(
@@ -152,13 +241,6 @@ class PgStore:
             " from public.claims c join public.profiles p on p.id = c.claimant_id"
             " where c.listing_id = %s and c.status = 'confirmed'"
             " order by c.reviewed_at desc nulls last limit 20", (listing_id,))
-
-    def claim(self, claim_id):
-        return self._one(
-            "select c.id, c.listing_id, c.claimant_id, c.status, c.left_reported_at, c.clawback_points,"
-            " l.owner_id, l.title, l.reward_points, p.display_name"
-            " from public.claims c join public.listings l on l.id = c.listing_id"
-            " join public.profiles p on p.id = c.claimant_id where c.id = %s", (claim_id,))
 
     def report_left(self, claim_id, reporter_id):
         row = self._one("select public.report_member_left(%s, %s, 'owner') as a", (claim_id, reporter_id))
@@ -187,10 +269,7 @@ class PgStore:
         row = self._one("select public.report_member_left(%s, null, 'auto') as a", (claim_id,))
         return row["a"] if row else 0
 
-    def telegram_id_for(self, user_id):
-        row = self._one("select telegram_id from public.bot_links where user_id = %s limit 1", (user_id,))
-        return row["telegram_id"] if row else None
-
+    # ---------- referrals ----------
     def invite_link(self, code):
         """The bot's own deep link, so a referral is credited inside Telegram."""
         base = "https://t.me/" + os.environ.get("BOT_USERNAME", "EhalatyaiBot").lstrip("@")

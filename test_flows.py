@@ -66,10 +66,11 @@ class FakeStore:
     def counts(self):
         return {"channel": 2, "group": 0, "bot": 0}
 
-    def create_listing(self, user_id, kind, title, ref, action, reward):
-        POINTS[user_id] -= 10 + reward
+    def create_listing(self, user_id, kind, title, ref, action, reward, slots=1):
+        POINTS[user_id] -= 10 + reward * slots
         row = {"id": "l9", "title": title, "type": kind, "telegram_ref": ref, "required_action": action,
-               "reward_points": reward, "status": "active", "owner_id": user_id, "held_points": reward,
+               "reward_points": reward, "status": "active", "owner_id": user_id,
+               "held_points": reward * slots, "slots_total": slots, "slots_taken": 0,
                "is_permanent": False, "is_pinned": False}
         self.listings.append(row)
         return [dict(row)]
@@ -274,6 +275,8 @@ for line in ["قناة تجربة", "https://t.me/testchan", "انضم للقن�
 assert "لازم تكون بين 10" in "\n".join(texts()), "a reward below the minimum must be refused"
 for line in ["قناة تجربة", "https://t.me/testchan", "انضم للقناة", "10"]:
     msg(line, MEMBER)
+assert "عدد الأشخاص المطلوب" in "\n".join(texts()), "the publish flow must ask how many people"
+msg("1", MEMBER)
 
 print("=== messages the bot produced ===")
 for method, text in OUT:
@@ -292,6 +295,7 @@ assert "اتقبل إثباتك" in all_text, "member approval notification miss
 assert "اترفض إثباتك" in all_text, "member rejection notification missing"
 assert "رفضت إثبات" in all_text, "owner rejection confirmation missing"
 assert "الإعلان اتنشر" in all_text, "publish confirmation missing"
+assert "عدد الأشخاص: 1" in all_text, "publish confirmation must show the number of people"
 assert "اتمسح" in all_text, "delete confirmation missing"
 assert POINTS["u1"] == 100 + 5 - 20, POINTS          # earned 5 on l1, published a 10-point listing (fee 10 + hold 10)
 assert POINTS["u2"] == 80 + 7, POINTS                # got the 7-point hold of the deleted listing back

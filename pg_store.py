@@ -127,7 +127,8 @@ class PgStore:
 
     # ---------- listings: reading ----------
     LISTING_COLS = ("id, title, type, telegram_ref, required_action, reward_points, created_at,"
-                    " owner_id, is_pinned, is_permanent, status, held_points, note")
+                    " owner_id, is_pinned, is_permanent, status, held_points, note,"
+                    " slots_total, slots_taken")
 
     def _where(self, kind=None, q=None, exclude_owner=None, active_only=True):
         clauses, params = [], []
@@ -149,7 +150,7 @@ class PgStore:
     def listings_page(self, kind=None, q=None, offset=0, limit=5, exclude_owner=None):
         where, params = self._where(kind, q, exclude_owner)
         sql = ("select l.id, l.title, l.type, l.telegram_ref, l.required_action, l.reward_points,"
-               " l.is_pinned, l.is_permanent, l.status, l.owner_id"
+               " l.is_pinned, l.is_permanent, l.status, l.owner_id, l.slots_total, l.slots_taken"
                " from public.listings l" + where +
                " order by l.is_pinned desc, l.created_at desc limit %s offset %s")
         return self._all(sql, tuple(params + [limit, offset]))
@@ -179,10 +180,10 @@ class PgStore:
             " from public.listings where owner_id = %s order by created_at desc limit 30", (user_id,))
 
     # ---------- listings: writing ----------
-    def create_listing(self, user_id, kind, title, ref, action, reward):
+    def create_listing(self, user_id, kind, title, ref, action, reward, slots=1):
         row = self._one(
-            "select * from public.bot_create_listing(%s, %s::public.listing_type, %s, %s, %s, %s)",
-            (user_id, kind, title, ref, action, int(reward)),
+            "select * from public.bot_create_listing(%s, %s::public.listing_type, %s, %s, %s, %s, %s)",
+            (user_id, kind, title, ref, action, int(reward), int(slots)),
         )
         return [row] if row else None
 

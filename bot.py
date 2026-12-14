@@ -26,6 +26,7 @@ TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 API = "https://api.telegram.org/bot%s/" % TOKEN
 SITE = os.environ.get("SITE_URL", "https://easy-cash-exchange.surge.sh").rstrip("/")
 PAGE = 5
+MAX_SLOTS = 500
 
 
 def _make_store():
@@ -362,16 +363,25 @@ def ref_short(ref):
     return (ref or "").replace("https://t.me/", "").replace("http://t.me/", "").lstrip("@")
 
 
+def slots_left(row):
+    total = int(row.get("slots_total") or 1)
+    taken = int(row.get("slots_taken") or 0)
+    return max(0, total - taken), total
+
+
 def listing_block(row, index, me=None):
     mine = " 👤 <b>(إعلانك)</b>" if me and row.get("owner_id") == me else ""
+    left, total = slots_left(row)
+    slots_line = ("\n👥 متبقي <b>%s</b> من <b>%s</b>" % (left, total)) if total > 1 else ""
     return (
         "%s <b>%s</b>%s · %s نقطة\n"
         "<i>%s</i>\n"
         "المطلوب: %s\n"
-        "اللينك: https://t.me/%s"
+        "اللينك: https://t.me/%s%s"
         % (TYPE_ICON.get(row.get("type"), "•"), html.escape(row.get("title") or ""),
            mine, row.get("reward_points", 0), TYPE_LABEL.get(row.get("type"), ""),
-           html.escape(row.get("required_action") or ""), ref_short(row.get("telegram_ref")))
+           html.escape(row.get("required_action") or ""), ref_short(row.get("telegram_ref")),
+           slots_line)
     )
 
 
@@ -630,6 +640,8 @@ def submit_proof(chat_id, tg_user, text, photo_file_id=None):
             hint = "انت بعت إثبات على الإعلان ده قبل كده."
         elif "listing not active" in msg:
             hint = "الإعلان ده اتقفل خلاص."
+        elif "listing is full" in msg:
+            hint = "الإعلان ده خلص، عدد الأشخاص المطلوب اتكمل خلاص."
         elif "own listing" in msg:
             hint = "ده إعلانك انت."
         elif "banned" in msg:
@@ -1103,24 +1115,54 @@ def handle_text(chat_id, text, tg_user):
         if reward < min_reward or reward > 100000:
             send(chat_id, "المكافأة لازم تكون بين %s و 100000 نقطة." % min_reward)
             return
-        create_listing(chat_id, tg_user, session, reward)
+        session.update(step="slots", reward=reward)
+        send(chat_id, "👥 <b>عدد الأشخاص المطلوب</b> (من 1 لـ %s).\n\n"
+                      "الإجمالي اللي هيتخصم = العدد × %s + %s رسوم نشر."
+                      % (MAX_SLOTS, reward, limits.get("publish_cost", 10)))
+        return
+
+    if step == "slots":
+        try:
+            slots = int(text)
+        except ValueError:
+            send(chat_id, "اكتب رقم صحيح من 1 لـ %s." % MAX_SLOTS)
+            return
+        if slots < 1 or slots > MAX_SLOTS:
+            send(chat_id, "العدد لازم يكون بين 1 و %s." % MAX_SLOTS)
+            return
+        reward = int(session.get("reward") or 0)
+        cost = limits.get("publish_cost", 10)
+        need = cost + reward * slots
+        profile = get_profile(chat_id, tg_user)
+        fresh = store.profile(profile["id"]) if profile else None
+        have = int((fresh or profile or {}).get("points") or 0)
+        if have < need:
+            send(chat_id, "⚠️ <b>رصيدك مش كافي</b>\n\n"
+                          "المطلوب: <b>%s</b> نقطة (%s رسوم + %s × %s مكافأة)\n"
+                          "المتاح: <b>%s</b> نقطة\n\n"
+                          "اكتب عدد أقل، أو اعمل مهام عند أعضاء تانيين الأول."
+                          % (need, cost, slots, reward, have))
+            return
+        create_listing(chat_id, tg_user, session, reward, slots)
         return
 
     send(chat_id, "اكتب /start عشان تبدأ من الأول.")
 
 
-def create_listing(chat_id, tg_user, session, reward):
+def create_listing(chat_id, tg_user, session, reward, slots=1):
     profile = get_profile(chat_id, tg_user)
     if not profile:
         SESSIONS.pop(chat_id, None)
         return
     try:
         row = store.create_listing(profile["id"], session["kind"], session["title"],
-                                   session["ref"], session["action"], reward)
+                                   session["ref"], session["action"], reward, slots)
     except StoreError as exc:
         msg = str(exc)
         if "not enough points" in msg:
-            hint = "نقاطك مش كفاية للنشر. اعمل مهام عند أعضاء تانيين الأول."
+            hint = ("رصيدك مش كافي. المطلوب %s نقطة والمتاح %s نقطة."
+                    % (limits.get("publish_cost", 10) + reward * slots,
+                       (store.profile(profile["id"]) or profile).get("points", 0)))
         elif "reward below minimum" in msg:
             hint = "أقل مكافأة مسموحة للمهمة %s نقطة." % limits.get("min_reward", 0)
         elif "listing limit reached" in msg:
@@ -1139,11 +1181,11 @@ def create_listing(chat_id, tg_user, session, reward):
     body = row[0] if isinstance(row, list) and row else row
     cost = limits.get("publish_cost", 10)
     text = ("✅ <b>الإعلان اتنشر</b>\n\n"
-            "%s %s\nالمكافأة: %s نقطة\n\n"
-            "اتخصم من رصيدك: %s نقطة (رسوم %s + مكافأة %s)\n"
+            "%s %s\nالمكافأة: %s نقطة للفرد\nعدد الأشخاص: %s\n\n"
+            "اتخصم من رصيدك: %s نقطة (رسوم %s + %s × %s مكافأة)\n"
             "رصيدك دلوقتي: <b>%s</b> نقطة"
             % (TYPE_ICON.get(session["kind"], "•"), html.escape(session["title"]),
-               reward, cost + reward, cost, reward, fresh.get("points", 0)))
+               reward, slots, cost + reward * slots, cost, slots, reward, fresh.get("points", 0)))
     kb = []
     if isinstance(body, dict) and body.get("id"):
         kb.append([{"text": "⚙️ إدارة الإعلان", "callback_data": "manage:%s" % body["id"]}])

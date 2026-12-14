@@ -18,7 +18,7 @@ import requests
 from urllib.parse import quote
 
 from store import Store, StoreError
-from i18n import tr, set_lang, current_lang, Labels, LANG_LABEL, LANGS, DEFAULT_LANG
+from i18n import tr, set_lang, current_lang, localise, Labels, LANG_LABEL, LANGS, DEFAULT_LANG
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("ehalaty-bot")
@@ -84,7 +84,7 @@ def call(method, **payload):
 def send(chat_id, text, keyboard=None, disable_preview=True):
     payload = {
         "chat_id": chat_id,
-        "text": text,
+        "text": localise(text),
         "parse_mode": "HTML",
         "disable_web_page_preview": disable_preview,
     }
@@ -94,14 +94,14 @@ def send(chat_id, text, keyboard=None, disable_preview=True):
 
 
 def send_photo(chat_id, file_id, caption, keyboard=None):
-    payload = {"chat_id": chat_id, "photo": file_id, "caption": caption[:1000], "parse_mode": "HTML"}
+    payload = {"chat_id": chat_id, "photo": file_id, "caption": localise(caption[:1000]), "parse_mode": "HTML"}
     if keyboard:
         payload["reply_markup"] = {"inline_keyboard": keyboard}
     return call("sendPhoto", **payload)
 
 
 def edit(chat_id, message_id, text, keyboard=None):
-    payload = {"chat_id": chat_id, "message_id": message_id, "text": text, "parse_mode": "HTML",
+    payload = {"chat_id": chat_id, "message_id": message_id, "text": localise(text), "parse_mode": "HTML",
                "disable_web_page_preview": True}
     if keyboard:
         payload["reply_markup"] = {"inline_keyboard": keyboard}

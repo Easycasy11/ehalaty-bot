@@ -7,6 +7,7 @@ so any function that builds a message picks it up without threading a
 parameter through every call.
 """
 import contextvars
+import re
 
 from tr_en import EN
 from tr_ru import RU
@@ -48,3 +49,59 @@ class Labels(dict):
 
     def __getitem__(self, key):
         return tr(super().__getitem__(key))
+
+# ---------------------------------------------------------------- plurals
+# A number followed by a unit needs the right form: Russian has three forms
+# (1 балл, 2 балла, 5 баллов) and English needs the singular for 1.
+_RU_FORMS = {
+    "балл": ("балл", "балла", "баллов"),
+    "место": ("место", "места", "мест"),
+    "час": ("час", "часа", "часов"),
+    "символ": ("символ", "символа", "символов"),
+    "участник": ("участник", "участника", "участников"),
+    "приглашение": ("приглашение", "приглашения", "приглашений"),
+    "доказательство": ("доказательство", "доказательства", "доказательств"),
+    "день": ("день", "дня", "дней"),
+    "страница": ("страница", "страницы", "страниц"),
+}
+_RU_LOOKUP = {form: forms for forms in _RU_FORMS.values() for form in forms}
+
+_EN_FORMS = {
+    "point": "points", "slot": "slots", "hour": "hours", "character": "characters",
+    "member": "members", "invite": "invites", "day": "days",
+}
+_EN_LOOKUP = {form: one for one, forms in _EN_FORMS.items() for form in (one, forms)}
+
+_NUM_UNIT = re.compile(r"(\d+)\s+([A-Za-z\u0430-\u044f\u0451\u0410-\u042f\u0401]+)")
+
+
+def ru_form(n, forms):
+    """1 балл / 2 балла / 5 баллов, including 11-14 and 21."""
+    n = abs(int(n))
+    if n % 10 == 1 and n % 100 != 11:
+        return forms[0]
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return forms[1]
+    return forms[2]
+
+
+def localise(text):
+    """Fix "1 баллов" / "1 points" in a message that is already formatted."""
+    lang = _lang.get()
+    if not isinstance(text, str) or lang == DEFAULT_LANG:
+        return text
+
+    def swap(match):
+        number, word = match.group(1), match.group(2)
+        low = word.lower()
+        if lang == "ru":
+            forms = _RU_LOOKUP.get(low)
+            if not forms:
+                return match.group(0)
+            return "%s %s" % (number, ru_form(int(number), forms))
+        one = _EN_LOOKUP.get(low)
+        if not one:
+            return match.group(0)
+        return "%s %s" % (number, one if int(number) == 1 else _EN_FORMS[one])
+
+    return _NUM_UNIT.sub(swap, text)

@@ -110,3 +110,31 @@ for key in labels:
         text = by_lang.get(key, {}).get(code, "")
         print("-" * 78)
         print("[%s] %s" % (code, text.replace("\n", "\n    ")))
+
+# ---------------------------------------------------------------- plural forms
+import i18n as _i18n
+
+CHECKS = []
+
+
+def plural_check(lang, template, expected):
+    _i18n.set_lang(lang)
+    got = _i18n.localise(template)
+    CHECKS.append((lang, template, got, expected, got == expected))
+
+
+plural_check("ru", "Баланс: %s баллов" % 1, "Баланс: 1 балл")
+plural_check("ru", "Баланс: %s баллов" % 3, "Баланс: 3 балла")
+plural_check("ru", "Баланс: %s баллов" % 5, "Баланс: 5 баллов")
+plural_check("ru", "Баланс: %s баллов" % 11, "Баланс: 11 баллов")
+plural_check("ru", "Баланс: %s баллов" % 21, "Баланс: 21 балл")
+plural_check("ru", "Осталось %s мест" % 2, "Осталось 2 места")
+plural_check("ru", "Осталось %s мест" % 5, "Осталось 5 мест")
+plural_check("en", "Balance: %s points" % 1, "Balance: 1 point")
+plural_check("en", "Balance: %s points" % 2, "Balance: 2 points")
+
+fails = [c for c in CHECKS if not c[4]]
+print("\n=== PLURAL CHECKS ===")
+for lang, template, got, expected, ok in CHECKS:
+    print(("PASS  " if ok else "FAIL  ") + "%s | %s -> %s" % (lang, template, got))
+print("%d plural checks, %d failed" % (len(CHECKS), len(fails)))

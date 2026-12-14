@@ -11,6 +11,7 @@ jobs:
           python3 - <<'PY'
           import json, os, urllib.parse, urllib.request
           token = os.environ["TOKEN"]
+          out = []
           def api(method, **params):
               url = "https://api.telegram.org/bot%s/%s?%s" % (token, method, urllib.parse.urlencode(params))
               try:
@@ -19,10 +20,16 @@ jobs:
               except Exception as exc:
                   return {"error": str(exc)}
           me = api("getMe")
-          print("getMe:", json.dumps(me, ensure_ascii=False))
           bot_id = (me.get("result") or {}).get("id")
-          print("bot id:", bot_id)
+          out.append("- bot: %s (id %s)" % ((me.get("result") or {}).get("username"), bot_id))
           for handle in ("@mohammedmony0", "@LinkShareGroup15"):
-              print("=== getChat", handle, json.dumps(api("getChat", chat_id=handle), ensure_ascii=False))
-              print("=== getChatMember", handle, json.dumps(api("getChatMember", chat_id=handle, user_id=bot_id), ensure_ascii=False))
+              chat = api("getChat", chat_id=handle)
+              member = api("getChatMember", chat_id=handle, user_id=bot_id)
+              status = ((member.get("result") or {}).get("status")) or member.get("description") or member.get("error")
+              out.append("- **%s** → getChatMember: `%s` · getChat: `%s`" % (
+                  handle, status, (chat.get("result") or {}).get("type") or chat.get("description") or chat.get("error")))
+          summary = "\n".join(out)
+          print(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("### Telegram admin check\n\n" + summary + "\n")
           PY

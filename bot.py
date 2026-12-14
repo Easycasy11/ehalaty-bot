@@ -197,10 +197,53 @@ def auto_approve_sweep():
     return len(rows or [])
 
 
+def check_listing_members(listing):
+    """For one listing the bot polices: charge members who left, and return how many."""
+    lid = listing.get("listing_id") or listing.get("id")
+    cid = listing.get("chat_id")
+    if not cid:
+        return 0
+    member = call("getChatMember", chat_id=cid, user_id=bot_id())
+    status = (member or {}).get("status")
+    if status not in ("administrator", "creator"):
+        store.set_chat_status(lid, cid, False, tr("البوت مش أدمن في القناة دلوقتي"))
+        log.info("clawback: bot is no longer admin on %s", cid)
+        return 0
+    try:
+        claims = store.pending_clawback_claims(lid)
+    except StoreError as exc:
+        log.error("pending_clawback_claims failed: %s", exc)
+        return 0
+    moved = 0
+    for claim in claims:
+        tg = claim.get("telegram_id")
+        if not tg:
+            continue
+        m = call("getChatMember", chat_id=cid, user_id=tg)
+        st = (m or {}).get("status")
+        if st in ("left", "kicked"):
+            try:
+                amount = store.report_left_auto(claim["id"])
+            except StoreError as exc:
+                log.error("auto clawback failed for claim %s: %s", claim["id"], exc)
+                continue
+            moved += 1
+            log.info("auto clawback: %s left, %s points returned to the owner",
+                     claim.get("display_name"), amount)
+            notify(listing.get("owner_id"),
+                   tr("🚫 <b>%s</b> غادر «%s»\n\nاتخصم منه <b>%s نقطة</b> ورجعت لرصيدك تلقائيًا.")
+                   % (html.escape(claim.get("display_name") or tr("عضو")),
+                      html.escape(listing.get("title") or ""), amount))
+    store.set_chat_status(lid, cid, True, tr("البوت أدمن في القناة"))
+    return moved
+
+
 def clawback_sweep():
     """Every 6 hours per listing: claw back from members who left the channel."""
+    moved = 0
     # First: ask Telegram again about listings the bot was not an admin in last time,
     # so adding the bot as an admin starts the automatic check without a re-publish.
+    # A listing that just turned admin is checked for left members in the same run.
     try:
         for listing in store.listings_to_recheck():
             try:
@@ -208,56 +251,31 @@ def clawback_sweep():
             except Exception as exc:
                 log.error("recheck failed for listing %s: %s", listing.get("id"), exc)
                 continue
-            if cid:
-                log.info("recheck: bot is now admin on «%s» (%s)", listing.get("title"), cid)
-                notify(listing.get("owner_id"),
-                       tr("✅ <b>الفحص التلقائي بقى شغال على «%s»</b>\n\nالبوت بقى أدمن في القناة/الجروب، "
-                          "فهنفحص المستلمين تلقائيًا ونخصم من أي حد غادر بعد ما ياخد المكافأة.")
-                       % html.escape(listing.get("title") or ""))
+            if not cid:
+                continue
+            log.info("recheck: bot is now admin on «%s» (%s)", listing.get("title"), cid)
+            notify(listing.get("owner_id"),
+                   tr("✅ <b>الفحص التلقائي بقى شغال على «%s»</b>\n\nالبوت بقى أدمن في القناة/الجروب، "
+                      "فهنفحص المستلمين تلقائيًا ونخصم من أي حد غادر بعد ما ياخد المكافأة.")
+                   % html.escape(listing.get("title") or ""))
+            try:
+                moved += check_listing_members({"id": listing.get("id"), "chat_id": cid,
+                                                "title": listing.get("title"),
+                                                "owner_id": listing.get("owner_id")})
+            except Exception as exc:
+                log.error("member check failed for listing %s: %s", listing.get("id"), exc)
     except StoreError as exc:
         log.error("listings_to_recheck failed: %s", exc)
     try:
         rows = store.listings_to_watch()
     except StoreError as exc:
         log.error("listings_to_watch failed: %s", exc)
-        return 0
-    if not rows:
-        return 0
-    moved = 0
-    for listing in rows:
-        lid = listing.get("listing_id")
-        cid = listing.get("chat_id")
-        member = call("getChatMember", chat_id=cid, user_id=bot_id())
-        status = (member or {}).get("status")
-        if status not in ("administrator", "creator"):
-            store.set_chat_status(lid, cid, False, tr("البوت مش أدمن في القناة دلوقتي"))
-            log.info("clawback: bot is no longer admin on %s", cid)
-            continue
+        return moved
+    for listing in rows or []:
         try:
-            claims = store.pending_clawback_claims(lid)
-        except StoreError as exc:
-            log.error("pending_clawback_claims failed: %s", exc)
-            continue
-        for claim in claims:
-            tg = claim.get("telegram_id")
-            if not tg:
-                continue
-            m = call("getChatMember", chat_id=cid, user_id=tg)
-            st = (m or {}).get("status")
-            if st in ("left", "kicked"):
-                try:
-                    amount = store.report_left_auto(claim["id"])
-                except StoreError as exc:
-                    log.error("auto clawback failed for claim %s: %s", claim["id"], exc)
-                    continue
-                moved += 1
-                log.info("auto clawback: %s left, %s points returned to the owner",
-                         claim.get("display_name"), amount)
-                notify(listing.get("owner_id"),
-                       tr("🚫 <b>%s</b> غادر «%s»\n\nاتخصم منه <b>%s نقطة</b> ورجعت لرصيدك تلقائيًا.")
-                       % (html.escape(claim.get("display_name") or tr("عضو")),
-                          html.escape(listing.get("title") or ""), amount))
-        store.set_chat_status(lid, cid, True, tr("البوت أدمن في القناة"))
+            moved += check_listing_members(listing)
+        except Exception as exc:
+            log.error("member check failed for listing %s: %s", listing.get("listing_id"), exc)
     return moved
 
 

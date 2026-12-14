@@ -70,6 +70,7 @@ class PgStore:
             "promo_reward": int(self.setting("promo_reward", 50) or 50),
             "referral_cap": int(self.setting("referral_cap", 0) or 0),
             "min_reward": int(self.setting("min_reward", 0) or 0),
+            "auto_approve_hours": int(self.setting("auto_approve_hours", 24) or 24),
         }
 
     # ---------- people ----------
@@ -256,6 +257,10 @@ class PgStore:
     def report_left(self, claim_id, reporter_id):
         row = self._one("select public.report_member_left(%s, %s, 'owner') as a", (claim_id, reporter_id))
         return row["a"] if row else 0
+
+    # ---------- automatic approval ----------
+    def auto_approve_due(self, hours=None, limit=50):
+        return self._all("select * from public.auto_approve_due_claims(%s, %s)", (hours, limit))
 
     # ---------- automatic clawback ----------
     def listings_to_watch(self):

@@ -47,9 +47,15 @@ SWEEP_EVERY_MINUTES = 30
 
 
 def sweep_forever():
-    """Automatic clawback, a few times per run; each listing is checked every 6h."""
+    """One loop for the background work: 24h auto-approval and the clawback check."""
     import bot
     while True:
+        try:
+            approved = bot.auto_approve_sweep()
+            if approved:
+                log.info("auto approve sweep: %s claim(s) approved", approved)
+        except Exception:
+            log.exception("auto approve sweep crashed")
         try:
             moved = bot.clawback_sweep()
             if moved:

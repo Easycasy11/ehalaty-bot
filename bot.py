@@ -54,7 +54,8 @@ SESSIONS = {}
 TYPE_LABEL = {"channel": "قناة", "group": "جروب", "bot": "بوت"}
 TYPE_ICON = {"channel": "📣", "group": "👥", "bot": "🤖"}
 STATUS_LABEL = {"active": "شغال", "paused": "موقوف", "completed": "خلص"}
-CLAIM_LABEL = {"pending_review": "مستني صاحب الإعلان", "confirmed": "اتقبل ✅", "rejected": "اترفض ❌"}
+CLAIM_LABEL = {"pending_review": "مستني صاحب الإعلان (٢٤ ساعة)", "confirmed": "اتقبل ✅", "rejected": "اترفض ❌"}
+AUTO_NOTE = "⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي."
 
 
 # ---------------------------------------------------------------- telegram io
@@ -161,6 +162,35 @@ def refresh_chat(listing, listing_id=None):
     }.get(status, "البوت مش عضو أو مش أدمن في القناة")
     store.set_chat_status(lid, cid, False, note)
     return None
+
+
+def auto_approve_sweep():
+    """Approve the claims an owner left unreviewed for the auto-approve window.
+
+    The database does the work (public.auto_approve_due_claims calls the site's own
+    approve_claim), so a claim can never be paid twice and the ledger stays the
+    single record. This function only tells the two people involved.
+    """
+    hours = int(limits.get("auto_approve_hours") or 24)
+    try:
+        rows = store.auto_approve_due(hours=hours, limit=50)
+    except StoreError as exc:
+        log.error("auto_approve_due failed: %s", exc)
+        return 0
+    for row in rows or []:
+        reward = row.get("reward_points") or 0
+        title = html.escape(row.get("title") or "")
+        log.info("auto approve: claim %s on listing %s approved, %s points to the member",
+                 row.get("claim_id"), row.get("listing_id"), reward)
+        notify(row.get("claimant_id"),
+               "⏰ <b>اتوافق على إثباتك تلقائيًا</b>\n\n"
+               "إعلان «%s»: صاحب الإعلان مامراجعش خلال %s ساعة، فالنظام قبل إثباتك "
+               "واتضاف لرصيدك <b>%s نقطة</b>." % (title, hours, reward))
+        notify(row.get("owner_id"),
+               "⏰ <b>طلب اتوافق تلقائيًا على «%s»</b>\n\n"
+               "عدّت %s ساعة من غير مراجعة، فاتوافق على إثبات العضو تلقائيًا "
+               "واتخصم <b>%s نقطة</b> من المبلغ المحجوز." % (title, hours, reward))
+    return len(rows or [])
 
 
 def clawback_sweep():
@@ -501,7 +531,7 @@ def show_card(chat_id, message_id, listing_id, tg_user):
     elif claimed:
         text += "📨 انت بعت إثبات على الإعلان ده قبل كده، استنى صاحب الإعلان."
     else:
-        text += "لو عملت اللي مطلوب، دوس «✅ تم» وابعت الإثبات."
+        text += "لو عملت اللي مطلوب، دوس «✅ تم» وابعت الإثبات.\n\n" + AUTO_NOTE
     kb = []
     ref = (row.get("telegram_ref") or "").strip()
     url = ref if ref.startswith("http") else "https://t.me/" + ref.lstrip("@")
@@ -624,7 +654,8 @@ def start_claim(chat_id, message_id, listing_id, tg_user):
          "📝 <b>ابعت الإثبات</b> على «%s»\n\n"
          "اكتب اللي عملته (مثال: انضميت باسم @username واستنيت الموافقة)، أو ابعت لينك، "
          "أو ابعت صورة سكرين شوت.\n\n"
-         "أول ما تبعت، صاحب الإعلان هيوصله إشعار ويوافق أو يرفض."
+         "أول ما تبعت، صاحب الإعلان هيوصله إشعار ويوافق أو يرفض.\n\n"
+         "⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي."
          % html.escape(row.get("title") or ""),
          [[{"text": "إلغاء", "callback_data": "cancel"}]])
 
@@ -670,8 +701,9 @@ def submit_proof(chat_id, tg_user, text, photo_file_id=None):
         SESSIONS.pop(chat_id, None)
         return True
     SESSIONS.pop(chat_id, None)
-    send(chat_id, "✅ <b>وصل إثباتك</b>\n\nصاحب الإعلان هيشوفه ويوافق أو يرفض، وهبعتلك "
-                  "إشعار أول ما يرد.", [{"text": "💰 رصيدي", "callback_data": "balance"}, back_row()])
+    send(chat_id, "✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. "
+                  "ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتتحول لك.",
+         [{"text": "💰 رصيدي", "callback_data": "balance"}, back_row()])
     notify_new_claim(claim, profile)
     return True
 

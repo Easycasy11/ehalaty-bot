@@ -80,6 +80,7 @@ class Store:
             "promo_reward": int(self.setting("promo_reward", 50) or 50),
             "referral_cap": int(self.setting("referral_cap", 0) or 0),
             "min_reward": int(self.setting("min_reward", 0) or 0),
+            "auto_approve_hours": int(self.setting("auto_approve_hours", 24) or 24),
         }
 
     # ---------- people ----------
@@ -203,6 +204,9 @@ class Store:
 
     def report_left(self, claim_id, reporter_id):
         return self._rpc("report_member_left", {"p_claim": claim_id, "p_reporter": reporter_id, "p_source": "owner"})
+
+    def auto_approve_due(self, hours=None, limit=50):
+        return self._rpc("auto_approve_due_claims", {"p_hours": hours, "p_limit": int(limit)}) or []
 
     def listings_to_watch(self):
         return self._rpc("listings_to_watch", {}) or []

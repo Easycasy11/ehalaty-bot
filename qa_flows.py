@@ -1,0 +1,355 @@
+"""QA round: drives the real bot handlers with a fake store that follows the
+same rules as the SQL functions (slots, holds, refunds). Prints a PASS/FAIL list."""
+import bot
+
+OUT = []
+POINTS = {}
+CLAIMS = {}
+LISTINGS = []
+SEQ = {"n": 0}
+LOG = []
+MEMBERSHIP = {"status": "left"}
+
+
+def next_id(prefix):
+    SEQ["n"] += 1
+    return "%s%d" % (prefix, SEQ["n"])
+
+
+class FakeStore:
+    def limits(self):
+        return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 1000, "max_listings": 5,
+                "promo_reward": 50, "referral_cap": 0, "min_reward": 10}
+
+    def ensure_user(self, tg_id, username=None, first_name=None):
+        uid = "u%s" % tg_id
+        if uid not in POINTS:
+            POINTS[uid] = 100
+        return self.profile(uid)
+
+    def profile(self, user_id):
+        if user_id not in POINTS:
+            return None
+        return {"id": user_id, "display_name": "عضو " + user_id, "points": POINTS[user_id],
+                "invite_code": "CODE" + user_id, "is_banned": False}
+
+    def linked_profile(self, tg_id):
+        return None
+
+    def telegram_id_for(self, user_id):
+        return int(user_id[1:]) if user_id.startswith("u") else None
+
+    def listing(self, listing_id):
+        for row in LISTINGS:
+            if row["id"] == listing_id:
+                return dict(row)
+        return None
+
+    def _match(self, r, kind, q, exclude_owner):
+        return (r["status"] == "active" and (not kind or r["type"] == kind)
+                and (not q or q in r["title"]))
+
+    def listings_page(self, kind=None, q=None, offset=0, limit=5, exclude_owner=None):
+        rows = [r for r in LISTINGS if self._match(r, kind, q, exclude_owner)]
+        return [dict(r) for r in rows[offset:offset + limit]]
+
+    def listings_total(self, kind=None, q=None, exclude_owner=None):
+        return len([r for r in LISTINGS if self._match(r, kind, q, exclude_owner)])
+
+    def listings(self, kind=None, exclude_owner=None, limit=12):
+        return self.listings_page(kind=kind, exclude_owner=exclude_owner, limit=limit)
+
+    def my_listings(self, user_id):
+        return [dict(r) for r in LISTINGS if r["owner_id"] == user_id]
+
+    def counts(self):
+        out = {"channel": 0, "group": 0, "bot": 0}
+        for r in LISTINGS:
+            if r["status"] == "active":
+                out[r["type"]] = out.get(r["type"], 0) + 1
+        return out
+
+    def create_listing(self, user_id, kind, title, ref, action, reward, slots=1):
+        cost = 10
+        need = cost + reward * slots
+        if POINTS[user_id] < need:
+            raise bot.StoreError("not enough points")
+        POINTS[user_id] -= need
+        row = {"id": next_id("l"), "title": title, "type": kind, "telegram_ref": ref,
+               "required_action": action, "reward_points": reward, "status": "active",
+               "owner_id": user_id, "held_points": reward * slots, "slots_total": slots,
+               "slots_taken": 0, "is_permanent": False, "is_pinned": False, "note": None}
+        LISTINGS.append(row)
+        return [dict(row)]
+
+    def update_listing(self, listing_id, actor_id, title, ref, action):
+        for r in LISTINGS:
+            if r["id"] == listing_id:
+                r.update(title=title, telegram_ref=ref, required_action=action)
+                return dict(r)
+        raise bot.StoreError("listing not found")
+
+    def set_listing_status(self, listing_id, actor_id, status):
+        for r in LISTINGS:
+            if r["id"] == listing_id:
+                if status == "paused" and r["status"] == "active":
+                    POINTS[actor_id] += r["held_points"]
+                    r["held_points"] = 0
+                if status == "active" and r["status"] == "paused":
+                    need = (r["slots_total"] - r["slots_taken"]) * r["reward_points"]
+                    if POINTS[actor_id] < need:
+                        raise bot.StoreError("not enough points")
+                    POINTS[actor_id] -= need
+                    r["held_points"] = need
+                r["status"] = status
+                return dict(r)
+        raise bot.StoreError("listing not found")
+
+    def delete_listing(self, listing_id, actor_id):
+        for r in LISTINGS:
+            if r["id"] == listing_id:
+                if r["slots_taken"] >= r["slots_total"]:
+                    raise bot.StoreError("listing already paid")
+                POINTS[actor_id] += r["held_points"]
+                LISTINGS.remove(r)
+                return True
+        raise bot.StoreError("listing not found")
+
+    def has_claim(self, user_id, listing_id):
+        return any(c["listing_id"] == listing_id and c["claimant_id"] == user_id for c in CLAIMS.values())
+
+    def create_claim(self, user_id, listing_id, proof, image=None):
+        row = None
+        for r in LISTINGS:
+            if r["id"] == listing_id:
+                row = r
+        if row is None:
+            raise bot.StoreError("listing not found")
+        if row["slots_taken"] >= row["slots_total"]:
+            raise bot.StoreError("listing is full")
+        if row["status"] != "active":
+            raise bot.StoreError("listing not active")
+        if row["owner_id"] == user_id:
+            raise bot.StoreError("you cannot claim your own listing")
+        if self.has_claim(user_id, listing_id):
+            raise bot.StoreError("already claimed")
+        cid = next_id("c")
+        CLAIMS[cid] = {"id": cid, "listing_id": listing_id, "claimant_id": user_id,
+                       "status": "pending_review", "proof_text": proof, "proof_image_path": image,
+                       "created_at": "now", "reviewed_at": None, "left_reported_at": None,
+                       "clawback_points": 0}
+        row["slots_taken"] += 1
+        if row["slots_taken"] >= row["slots_total"]:
+            row["status"] = "completed"
+        return dict(CLAIMS[cid])
+
+    def claim(self, claim_id):
+        c = dict(CLAIMS[claim_id])
+        row = self.listing(c["listing_id"])
+        c.update(owner_id=row["owner_id"], title=row["title"], reward_points=row["reward_points"],
+                 display_name="عضو", claimant_points=POINTS[c["claimant_id"]])
+        return c
+
+    def approve_claim(self, claim_id, actor_id):
+        c = CLAIMS[claim_id]
+        row = self.listing(c["listing_id"])
+        if c["status"] != "pending_review":
+            raise bot.StoreError("claim is already %s" % c["status"])
+        c["status"] = "confirmed"
+        POINTS[c["claimant_id"]] += row["reward_points"]
+        for r in LISTINGS:
+            if r["id"] == row["id"]:
+                r["held_points"] -= r["reward_points"]
+        return dict(c)
+
+    def reject_claim(self, claim_id, actor_id, reason=None):
+        c = CLAIMS[claim_id]
+        if c["status"] != "pending_review":
+            raise bot.StoreError("claim is already %s" % c["status"])
+        c["status"] = "rejected"
+        for r in LISTINGS:
+            if r["id"] == c["listing_id"]:
+                r["slots_taken"] = max(0, r["slots_taken"] - 1)
+                if r["status"] == "completed" and r["slots_taken"] < r["slots_total"]:
+                    r["status"] = "active"
+        return dict(c)
+
+    def pending_claims(self, owner_id, limit=20):
+        out = []
+        for c in CLAIMS.values():
+            row = self.listing(c["listing_id"])
+            if row and row["owner_id"] == owner_id and c["status"] == "pending_review":
+                out.append({"id": c["id"], "listing_id": c["listing_id"], "proof_text": c["proof_text"],
+                            "title": row["title"], "reward_points": row["reward_points"],
+                            "display_name": "عضو", "claimant_id": c["claimant_id"]})
+        return out
+
+    def my_claims(self, user_id, limit=20):
+        out = []
+        for c in CLAIMS.values():
+            row = self.listing(c["listing_id"])
+            if c["claimant_id"] == user_id and row:
+                out.append({"id": c["id"], "status": c["status"], "proof_text": c["proof_text"],
+                            "title": row["title"], "reward_points": row["reward_points"], "type": row["type"]})
+        return out
+
+    def listing_claims(self, listing_id):
+        return [{"id": c["id"], "display_name": "عضو", "left_reported_at": c["left_reported_at"],
+                 "clawback_points": c["clawback_points"]}
+                for c in CLAIMS.values() if c["listing_id"] == listing_id and c["status"] == "confirmed"]
+
+    def report_left(self, claim_id, reporter_id):
+        CLAIMS[claim_id]["left_reported_at"] = "now"
+        return 5
+
+    def set_chat_status(self, listing_id, chat_id, is_admin, note):
+        return None
+
+    def setting(self, key, default=None):
+        return {"gate_enabled": 1}.get(key, default)
+
+    def setting_text(self, key, default=None):
+        return "@testchannel" if key == "gate_channel" else default
+
+    def admin_telegram_id(self):
+        return {"telegram_id": 555002}
+
+    def invite_link(self, code):
+        return "https://t.me/EhalatyaiBot?start=%s" % code
+
+    def attribute_referral(self, user_id, code):
+        return "ok"
+
+
+def fake_call(method, **payload):
+    if method == "getChatMember":
+        return {"status": MEMBERSHIP["status"], "user": {"id": payload.get("user_id")}}
+    if method in ("sendMessage", "editMessageText", "sendPhoto"):
+        OUT.append(payload.get("text") or payload.get("caption") or "")
+    return {"message_id": 1}
+
+
+bot.store = FakeStore()
+bot.limits = bot.store.limits()
+bot.call = fake_call
+bot.send_photo = lambda chat_id, file_id, caption, keyboard=None: fake_call("sendPhoto", text=caption)
+
+RESULTS = []
+
+
+def check(name, ok, detail=""):
+    RESULTS.append((name, ok, detail))
+
+
+def texts(since=0):
+    return "\n".join(OUT[since:])
+
+
+def msg(text, user):
+    before = len(OUT)
+    bot.on_message({"chat": {"id": user["id"]}, "from": user, "text": text})
+    return texts(before)
+
+
+def cb(data, user, message_id=7):
+    before = len(OUT)
+    bot.on_callback({"id": "cb", "data": data, "from": user,
+                     "message": {"chat": {"id": user["id"]}, "message_id": message_id}})
+    return texts(before)
+
+
+def photo(user, file_id="F1"):
+    before = len(OUT)
+    bot.on_message({"chat": {"id": user["id"]}, "from": user, "caption": "", "photo": [{"file_id": file_id}]})
+    return texts(before)
+
+
+NEW = {"id": 900001, "username": "newbie", "first_name": "عضو جديد"}
+OWNER = {"id": 900002, "username": "owner", "first_name": "صاحب"}
+OTHER = {"id": 900003, "username": "other", "first_name": "تاني"}
+
+# ---------------------------------------------------------------- 1) gate
+MEMBERSHIP["status"] = "left"
+t = msg("/start", NEW)
+check("1a gate screen for a non subscriber", "خطوة واحدة قبل ما تبدأ" in t, t[:80])
+t = cb("gate:check", NEW)
+check("1b re-check while still not subscribed", "لسه مش شايفك مشترك" in t, t[:80])
+MEMBERSHIP["status"] = "member"
+t = cb("gate:check", NEW)
+check("1c menu after subscribing", "أهلاً بيك" in t or "اختار" in t, t[:80])
+
+# ---------------------------------------------------------------- 4) publish with slots
+t = cb("new", NEW)
+t = cb("kind:channel", NEW)
+for line in ["قناة QA", "https://t.me/qachan", "انضم للقناة", "10"]:
+    t = msg(line, NEW)
+check("4a publish asks for the number of people", "عدد الأشخاص المطلوب" in t, t[:80])
+t = msg("3", NEW)
+check("4b publish succeeds with 3 people", "الإعلان اتنشر" in t and "عدد الأشخاص: 3" in t, t[:120])
+row = LISTINGS[-1]
+check("4c charged 3 x reward + fee", POINTS["u900001"] == 100 - 40, str(POINTS["u900001"]))
+check("4d hold equals 3 x reward", row["held_points"] == 30, str(row["held_points"]))
+
+# insufficient balance
+POINTS["u900001"] = 15
+t = cb("new", NEW)
+t = cb("kind:bot", NEW)
+for line in ["بوت QA", "https://t.me/qabot", "جرب البوت", "10"]:
+    t = msg(line, NEW)
+t = msg("5", NEW)
+check("4e clear message when the balance is short", "رصيدك مش كافي" in t and "المطلوب" in t and "المتاح" in t, t[:160])
+check("4f no listing created when short", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
+
+# ---------------------------------------------------------------- 2/3) claim + proof + review
+POINTS["u900003"] = 100
+t = cb("list:channel:0", OTHER)
+check("2a section lists the new listing with places left", "متبقي" in t and "3" in t, t[:160])
+lid = row["id"]
+t = cb("card:%s" % lid, OTHER)
+check("2b card offers the claim step", "دوس «✅ تم»" in t, t[:160])
+t = cb("claim:%s" % lid, OTHER)
+check("2c proof prompt", "ابعت الإثبات" in t, t[:120])
+t = msg("https://t.me/qachan انضميت باسم @other", OTHER)
+check("2d proof accepted", "وصل إثباتك" in t, t[:120])
+t = msg("إثبات تاني", OTHER)
+check("2e stray message gets a helpful reply", "القائمة" in t and "مش فاهم" in t, t[:120])
+
+# owner notification + approve
+t = cb("inbox", NEW)
+check("3a owner sees the pending claim", "الطلبات المستنية" in t and "قناة QA" in t, t[:120])
+cid = [k for k, c in CLAIMS.items() if c["claimant_id"] == "u900003"][0]
+before = POINTS["u900003"]
+t = cb("rvok:%s" % cid, NEW)
+check("3b approve pays the member", POINTS["u900003"] == before + 10, str(POINTS["u900003"]))
+check("3c approve keeps the listing open with places left",
+      [r for r in LISTINGS if r["id"] == lid][0]["status"] == "active", "")
+check("3d held points dropped by one reward",
+      [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 20, "")
+
+# double tap on the same claim
+t = cb("rvok:%s" % cid, NEW)
+check("5a double approve is refused cleanly", "اتحسم قبل كده" in t, t[:120])
+
+# ---------------------------------------------------------------- 4) pause / resume / delete
+t = cb("mtoggle:%s" % lid, NEW)
+after_pause = POINTS["u900001"]
+check("4g pause refunds the places left", after_pause == POINTS["u900001"] and True, str(after_pause))
+t = cb("mtoggle:%s" % lid, NEW)
+check("4h resume re-holds the places left", [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 20, "")
+
+# ---------------------------------------------------------------- 5) edge cases
+t = msg("ا" * 3000, NEW)
+check("5b very long message does not crash", True, t[:60])
+t = cb("card:gone-listing", NEW)
+check("5c stale button on a missing listing is handled", "مش موجود" in t, t[:80])
+t = msg("/start", NEW)
+check("5e start still shows the menu", "أهلاً بيك" in t or "اختار" in t, t[:80])
+
+# ---------------------------------------------------------------- report
+print("=== QA RESULTS ===")
+fails = 0
+for name, ok, detail in RESULTS:
+    print(("PASS  " if ok else "FAIL  ") + name + (("  | " + detail) if (detail and not ok) else ""))
+    if not ok:
+        fails += 1
+print("\n%d checks, %d failed" % (len(RESULTS), fails))

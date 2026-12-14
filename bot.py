@@ -1062,7 +1062,9 @@ def ask_title(chat_id, message_id, kind):
 def handle_text(chat_id, text, tg_user):
     session = SESSIONS.get(chat_id)
     if not session:
-        send(chat_id, "اكتب /start عشان تبدأ.", [[{"text": "🏠 القائمة", "callback_data": "menu"}]])
+        send(chat_id, "مش فاهم الرسالة دي 🤔\n\n"
+                      "دوس «🏠 القائمة» تحت عشان تشوف الأقسام، أو اكتب /start.",
+             [[{"text": "🏠 القائمة", "callback_data": "menu"}]])
         return
     step = session.get("step")
     text = text.strip()

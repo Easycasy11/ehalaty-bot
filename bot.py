@@ -214,25 +214,31 @@ def clawback_sweep():
 # The bot can require a channel subscription. The channel lives in app_settings
 # (gate_channel + gate_enabled) so it can be changed without a deploy, and the
 # website never looks at it.
-GATE = {"handle": None, "enabled": False, "loaded_at": 0.0, "members": {}, "warned_at": 0.0}
+GATE = {"handles": [], "enabled": False, "loaded_at": 0.0, "members": {}, "warned": {}}
 GATE_TTL = 60  # seconds a member's answer is reused before asking Telegram again
 
 
 def gate_config():
-    """(handle, link) of the required channel, or None when the gate is off."""
+    """Handles of the channels a member must join, in order, or [] when the gate is off.
+
+    The list lives in app_settings as `gate_channels` (comma or newline separated),
+    so the owner can add or remove a channel without a deploy. `gate_channel` is
+    still read as a fallback for a single channel.
+    """
     now = time.time()
     if now - GATE["loaded_at"] > 300:
         try:
-            handle = store.setting_text("gate_channel")
+            raw = store.setting_text("gate_channels")
+            if not (raw or "").strip():
+                raw = store.setting_text("gate_channel")
             enabled = int(store.setting("gate_enabled", 0) or 0) == 1
         except StoreError as exc:
             log.error("gate settings failed: %s", exc)
-            return None
-        GATE.update(handle=handle, enabled=bool(enabled and handle), loaded_at=now)
-        log.info("gate settings: channel=%r enabled=%s", handle, GATE["enabled"])
-    if not GATE["enabled"]:
-        return None
-    return GATE["handle"]
+            return []
+        handles = [h.strip() for h in re.split(r"[\s,;]+", raw or "") if h.strip()]
+        GATE.update(handles=handles, enabled=bool(enabled and handles), loaded_at=now)
+        log.info("gate settings: channels=%s enabled=%s", handles, GATE["enabled"])
+    return list(GATE["handles"]) if GATE["enabled"] else []
 
 
 def gate_link(handle):
@@ -247,12 +253,12 @@ def gate_link(handle):
     return "https://t.me/" + handle
 
 
-def warn_owner_once(text):
-    """Tell the owner something once every 6 hours (never spam him)."""
+def warn_owner_once(key, text):
+    """Tell the owner about one channel at most once every 6 hours (never spam him)."""
     now = time.time()
-    if now - GATE["warned_at"] < 6 * 3600:
+    if now - GATE["warned"].get(key, 0) < 6 * 3600:
         return
-    GATE["warned_at"] = now
+    GATE["warned"][key] = now
     try:
         row = store.admin_telegram_id()
     except StoreError as exc:
@@ -263,13 +269,13 @@ def warn_owner_once(text):
         send(tg, text)
 
 
-def membership(tg_id, force=False):
+def membership(tg_id, handle, force=False):
     """True = subscribed, False = not, None = can't tell (so never lock anyone out)."""
-    handle = gate_config()
     if not handle or not tg_id:
         return True
     now = time.time()
-    cached = GATE["members"].get(tg_id)
+    key = (tg_id, handle)
+    cached = GATE["members"].get(key)
     if cached and not force and now - cached[1] < GATE_TTL:
         log.info("channel gate: user %s in %s -> %s (cached %ss ago)", tg_id, handle,
                  "ok" if cached[0] else "not subscribed", int(now - cached[1]))
@@ -277,33 +283,45 @@ def membership(tg_id, force=False):
     member = call("getChatMember", chat_id=handle, user_id=tg_id)
     if member is None:
         log.warning("channel gate: cannot verify membership in %s (bot not admin?)", handle)
-        warn_owner_once("⚠️ <b>فحص الاشتراك واقف</b>\n\nمش قادر أشوف مين مشترك في القناة "
-                        "<code>%s</code>. ضيف @EhalatyaiBot أدمن في القناة عشان الاشتراك الإجباري يشتغل.\n"
-                        "لحد ما تعملها، البوت مفتوح للكل ومش بيقفل حد." % html.escape(handle))
+        warn_owner_once(handle, "⚠️ <b>فحص الاشتراك واقف في قناة</b>\n\n"
+                        "مش قادر أشوف مين مشترك في <code>%s</code>. "
+                        "ضيف @EhalatyaiBot أدمن في القناة دي عشان الفحص يشتغل.\n"
+                        "لحد ما تعملها، القناة دي مش بتقفل حد." % html.escape(handle))
         return None
     status = (member or {}).get("status")
     ok = status in ("member", "administrator", "creator") or (
         status == "restricted" and bool((member or {}).get("is_member")))
     log.info("channel gate: user %s in %s -> %s (%s)", tg_id, handle, status, "ok" if ok else "not subscribed")
-    GATE["members"][tg_id] = (ok, now)
+    GATE["members"][key] = (ok, now)
     return ok
 
 
-def send_gate(chat_id, message_id=None, again=False):
-    log.info("gate: blocked chat %s until it joins %s%s", chat_id, gate_config() or "?",
+def missing_channels(tg_id, force=False):
+    """Handles the member still has to join, in the configured order."""
+    out = []
+    for handle in gate_config():
+        if membership(tg_id, handle, force=force) is False:
+            out.append(handle)
+    return out
+
+
+def send_gate(chat_id, message_id=None, missing=None, again=False):
+    missing = missing or []
+    log.info("gate: blocked chat %s until it joins %s%s", chat_id, ", ".join(missing) or "?",
              " (re-check)" if again else "")
-    handle = gate_config()
-    link = gate_link(handle)
+    lines = ["• %s" % html.escape(gate_link(h) or h) for h in missing]
     if again:
-        text = ("لسه مش شايفك مشترك. اشترك في القناة الأول وبعدين دوس «✅ تحققت» تاني.")
+        text = ("لسه مش شايفك مشترك في:\n%s\n\nاشترك وبعدين دوس «✅ تحققت» تاني."
+                % "\n".join(lines))
     else:
         text = ("🔒 <b>خطوة واحدة قبل ما تبدأ</b>\n\n"
-                "عشان تستخدم بوت إحالاتي، لازم تكون مشترك في قناتنا:\n%s\n\n"
-                "اشترك الأول، وبعدين دوس «✅ تحققت»."
-                % html.escape(link or handle or ""))
+                "عشان تستخدم بوت إحالاتي، لازم تكون مشترك في:\n%s\n\n"
+                "اشترك الأول، وبعدين دوس «✅ تحققت»." % "\n".join(lines))
     kb = []
-    if link:
-        kb.append([{"text": "📣 اشترك في القناة", "url": link}])
+    for handle in missing:
+        link = gate_link(handle)
+        if link:
+            kb.append([{"text": "📣 اشترك: %s" % handle, "url": link}])
     kb.append([{"text": "✅ تحققت", "callback_data": "gate:check"}])
     if message_id:
         edit(chat_id, message_id, text, kb)
@@ -313,10 +331,10 @@ def send_gate(chat_id, message_id=None, again=False):
 
 def gate_blocks(chat_id, tg_user, message_id=None, force=False, fresh=False):
     """True when the member may not use the bot now (the gate message was sent)."""
-    ok = membership((tg_user or {}).get("id"), force=(force or fresh))
-    if ok is not False:
+    missing = missing_channels((tg_user or {}).get("id"), force=(force or fresh))
+    if not missing:
         return False
-    send_gate(chat_id, message_id, again=force)
+    send_gate(chat_id, message_id, missing, again=force)
     return True
 
 

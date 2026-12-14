@@ -8,7 +8,7 @@ CLAIMS = {}
 LISTINGS = []
 SEQ = {"n": 0}
 LOG = []
-MEMBERSHIP = {"status": "left"}
+MEMBERSHIP = {"@testchannel": "left", "@testchannel2": "left"}
 
 
 def next_id(prefix):
@@ -209,7 +209,9 @@ class FakeStore:
         return {"gate_enabled": 1}.get(key, default)
 
     def setting_text(self, key, default=None):
-        return "@testchannel" if key == "gate_channel" else default
+        if key == "gate_channels":
+            return "@testchannel,@testchannel2"
+        return default
 
     def admin_telegram_id(self):
         return {"telegram_id": 555002}
@@ -223,7 +225,10 @@ class FakeStore:
 
 def fake_call(method, **payload):
     if method == "getChatMember":
-        return {"status": MEMBERSHIP["status"], "user": {"id": payload.get("user_id")}}
+        status = MEMBERSHIP.get(payload.get("chat_id"), "left")
+        if status is None:
+            return None  # bot is not an admin there
+        return {"status": status, "user": {"id": payload.get("user_id")}}
     if method in ("sendMessage", "editMessageText", "sendPhoto"):
         OUT.append(payload.get("text") or payload.get("caption") or "")
     return {"message_id": 1}
@@ -269,14 +274,25 @@ OWNER = {"id": 900002, "username": "owner", "first_name": "صاحب"}
 OTHER = {"id": 900003, "username": "other", "first_name": "تاني"}
 
 # ---------------------------------------------------------------- 1) gate
-MEMBERSHIP["status"] = "left"
 t = msg("/start", NEW)
-check("1a gate screen for a non subscriber", "خطوة واحدة قبل ما تبدأ" in t, t[:80])
+check("1a gate screen lists both channels", "خطوة واحدة قبل ما تبدأ" in t and "t.me/testchannel" in t and "t.me/testchannel2" in t, t[:160])
+check("1a2 channels come in the configured order",
+      0 <= t.find("t.me/testchannel\n") < t.find("t.me/testchannel2"), t[:160])
 t = cb("gate:check", NEW)
 check("1b re-check while still not subscribed", "لسه مش شايفك مشترك" in t, t[:80])
-MEMBERSHIP["status"] = "member"
+MEMBERSHIP["@testchannel"] = "member"
 t = cb("gate:check", NEW)
-check("1c menu after subscribing", "أهلاً بيك" in t or "اختار" in t, t[:80])
+check("1c only the channel still missing is shown", "t.me/testchannel2" in t and "t.me/testchannel\n" not in t and "لسه مش شايفك" in t, t[:200])
+MEMBERSHIP["@testchannel2"] = "member"
+t = cb("gate:check", NEW)
+check("1d menu once subscribed to both", "أهلاً بيك" in t or "اختار" in t, t[:80])
+
+# a channel the bot is not an admin in must never lock anyone out
+MEMBERSHIP["@testchannel2"] = None
+MEMBERSHIP["@testchannel"] = "member"
+t = msg("/start", OTHER)
+check("1e fail-open when the bot is not admin in one channel", "خطوة واحدة" not in t, t[:120])
+MEMBERSHIP["@testchannel2"] = "member"
 
 # ---------------------------------------------------------------- 4) publish with slots
 t = cb("new", NEW)

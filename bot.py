@@ -201,11 +201,10 @@ def clawback_sweep():
                 moved += 1
                 log.info("auto clawback: %s left, %s points returned to the owner",
                          claim.get("display_name"), amount)
-                owner_tg = store.telegram_id_for(listing.get("owner_id"))
-                if owner_tg:
-                    send(owner_tg, "🚫 <b>%s</b> غادر «%s»\n\nاتخصم منه <b>%s نقطة</b> ورجعت لرصيدك تلقائيًا."
-                         % (html.escape(claim.get("display_name") or "عضو"),
-                            html.escape(listing.get("title") or ""), amount))
+                notify(listing.get("owner_id"),
+                       "🚫 <b>%s</b> غادر «%s»\n\nاتخصم منه <b>%s نقطة</b> ورجعت لرصيدك تلقائيًا."
+                       % (html.escape(claim.get("display_name") or "عضو"),
+                          html.escape(listing.get("title") or ""), amount))
         store.set_chat_status(lid, cid, True, "البوت أدمن في القناة")
     return moved
 
@@ -287,6 +286,8 @@ def membership(tg_id, force=False):
 
 
 def send_gate(chat_id, message_id=None, again=False):
+    log.info("gate: blocked chat %s until it joins %s%s", chat_id, gate_config() or "?",
+             " (re-check)" if again else "")
     handle = gate_config()
     link = gate_link(handle)
     if again:
@@ -640,6 +641,25 @@ def submit_proof(chat_id, tg_user, text, photo_file_id=None):
     return True
 
 
+def notify(user_id, text, keyboard=None, photo=None):
+    """Send to a member's Telegram and log the outcome, so a miss is never silent."""
+    if not user_id:
+        return False
+    try:
+        tg = store.telegram_id_for(user_id)
+    except StoreError as exc:
+        log.error("notify: could not look up a Telegram id for %s: %s", user_id, exc)
+        return False
+    if not tg:
+        log.info("notify: profile %s has no Telegram link, nothing sent", user_id)
+        return False
+    result = send_photo(tg, photo, text, keyboard) if photo else send(tg, text, keyboard)
+    if not result:
+        log.warning("notify: sending to %s (profile %s) failed", tg, user_id)
+        return False
+    return True
+
+
 def notify_new_claim(claim, profile):
     """Tell the listing owner, in Telegram, with the two buttons that decide it."""
     try:
@@ -647,10 +667,6 @@ def notify_new_claim(claim, profile):
     except StoreError:
         listing = None
     if not listing:
-        return
-    owner_tg = store.telegram_id_for(listing.get("owner_id"))
-    if not owner_tg:
-        log.info("claim %s: owner has no Telegram link, no notification sent", claim.get("id"))
         return
     name = html.escape(profile.get("display_name") or "عضو")
     caption = ("📥 <b>إثبات جديد على «%s»</b>\n\n"
@@ -664,10 +680,15 @@ def notify_new_claim(claim, profile):
     kb = [[{"text": "✅ موافقة", "callback_data": "rvok:%s" % claim["id"]},
            {"text": "❌ رفض", "callback_data": "rvno:%s" % claim["id"]}]]
     image = claim.get("proof_image_path") or ""
-    if image.startswith("tg:"):
-        send_photo(owner_tg, image[3:], caption, kb)
-    else:
-        send(owner_tg, caption, kb)
+    delivered = notify(listing.get("owner_id"), caption, kb,
+                       photo=image[3:] if image.startswith("tg:") else None)
+    log.info("claim %s on listing %s: owner notification %s",
+             claim.get("id"), claim.get("listing_id"), "sent" if delivered else "not delivered")
+    if not delivered:
+        tg = store.telegram_id_for(profile["id"])
+        if tg:
+            send(tg, "ℹ️ اتسجل إثباتك، بس صاحب الإعلان مش متوصل بالبوت دلوقتي فمش هيوصله إشعار — "
+                     "الطلب ظاهر له على الموقع وهيتراجع من هناك.")
 
 
 def show_inbox(chat_id, message_id, tg_user):
@@ -724,10 +745,9 @@ def review(chat_id, message_id, claim_id, tg_user, approve):
              "المكافأة لسه محجوزة على الإعلان، ولسه ممكن عضو تاني يستلمها. "
              "لو عايز ترجّع النقاط لرصيدك، امسح الإعلان من «رصيدي»."
              % (name, title), [[{"text": "🔙 رصيدي", "callback_data": "balance"}]])
-        tg = store.telegram_id_for(claim["claimant_id"])
-        if tg:
-            send(tg, "❌ <b>اترفض إثباتك</b> على «%s»\n\nلو شايف إن ده غلط، كلّم صاحب الإعلان."
-                 % title, [{"text": "🧾 مطالباتي", "callback_data": "myclaims"}])
+        notify(claim["claimant_id"],
+               "❌ <b>اترفض إثباتك</b> على «%s»\n\nلو شايف إن ده غلط، كلّم صاحب الإعلان." % title,
+               [{"text": "🧾 مطالباتي", "callback_data": "myclaims"}])
         return
     try:
         store.approve_claim(claim_id, profile["id"])
@@ -749,10 +769,9 @@ def review(chat_id, message_id, claim_id, tg_user, approve):
          "اتحول <b>%s نقطة</b> من رصيدك المحجوز ليه.\nرصيدك دلوقتي: <b>%s</b> نقطة"
          % (name, title, reward, fresh.get("points", 0)),
          [[{"text": "📥 المستني", "callback_data": "inbox"}, {"text": "🔙 رصيدي", "callback_data": "balance"}]])
-    tg = store.telegram_id_for(claim["claimant_id"])
-    if tg:
-        send(tg, "🎉 <b>اتقبل إثباتك</b> على «%s»\n\nاتضاف لرصيدك <b>%s نقطة</b>."
-             % (title, reward), [{"text": "💰 رصيدي", "callback_data": "balance"}])
+    notify(claim["claimant_id"],
+           "🎉 <b>اتقبل إثباتك</b> على «%s»\n\nاتضاف لرصيدك <b>%s نقطة</b>." % (title, reward),
+           [{"text": "💰 رصيدي", "callback_data": "balance"}])
 
 
 def show_my_claims(chat_id, message_id, tg_user):

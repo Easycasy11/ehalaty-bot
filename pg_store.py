@@ -269,6 +269,9 @@ class PgStore:
     def listings_to_watch(self):
         return self._all("select * from public.listings_to_watch()")
 
+    def listings_to_recheck(self):
+        return self._all("select * from public.listings_to_recheck()")
+
     def set_chat_status(self, listing_id, chat_id, is_admin, note):
         self._exec(
             "update public.listings set chat_id = %s, bot_is_admin = %s, chat_checked_at = now(),"

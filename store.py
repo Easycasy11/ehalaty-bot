@@ -211,6 +211,9 @@ class Store:
     def auto_approve_due(self, hours=None, limit=50):
         return self._rpc("auto_approve_due_claims", {"p_hours": hours, "p_limit": int(limit)}) or []
 
+    def listings_to_recheck(self):
+        return self._rpc("listings_to_recheck", {}) or []
+
     def listings_to_watch(self):
         return self._rpc("listings_to_watch", {}) or []
 

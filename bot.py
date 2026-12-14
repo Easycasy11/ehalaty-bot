@@ -199,6 +199,23 @@ def auto_approve_sweep():
 
 def clawback_sweep():
     """Every 6 hours per listing: claw back from members who left the channel."""
+    # First: ask Telegram again about listings the bot was not an admin in last time,
+    # so adding the bot as an admin starts the automatic check without a re-publish.
+    try:
+        for listing in store.listings_to_recheck():
+            try:
+                cid = refresh_chat(listing)
+            except Exception as exc:
+                log.error("recheck failed for listing %s: %s", listing.get("id"), exc)
+                continue
+            if cid:
+                log.info("recheck: bot is now admin on «%s» (%s)", listing.get("title"), cid)
+                notify(listing.get("owner_id"),
+                       tr("✅ <b>الفحص التلقائي بقى شغال على «%s»</b>\n\nالبوت بقى أدمن في القناة/الجروب، "
+                          "فهنفحص المستلمين تلقائيًا ونخصم من أي حد غادر بعد ما ياخد المكافأة.")
+                       % html.escape(listing.get("title") or ""))
+    except StoreError as exc:
+        log.error("listings_to_recheck failed: %s", exc)
     try:
         rows = store.listings_to_watch()
     except StoreError as exc:

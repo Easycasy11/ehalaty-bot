@@ -8,13 +8,21 @@ jobs:
         env:
           TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
-          ME=$(curl -s "https://api.telegram.org/bot$TOKEN/getMe")
-          echo "getMe: $ME"
-          BOTID=$(echo "$ME" | python3 -c "import sys,json;print(json.load(sys.stdin)['result']['id'])")
-          echo "bot id: $BOTID"
-          for h in "@mohammedmony0" "@LinkShareGroup15"; do
-            echo "=== getChat $h"
-            curl -s "https://api.telegram.org/bot$TOKEN/getChat?chat_id=$h"; echo
-            echo "=== getChatMember $h"
-            curl -s "https://api.telegram.org/bot$TOKEN/getChatMember?chat_id=$h&user_id=$BOTID"; echo
-          done
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          token = os.environ["TOKEN"]
+          def api(method, **params):
+              url = "https://api.telegram.org/bot%s/%s?%s" % (token, method, urllib.parse.urlencode(params))
+              try:
+                  with urllib.request.urlopen(url, timeout=20) as r:
+                      return json.load(r)
+              except Exception as exc:
+                  return {"error": str(exc)}
+          me = api("getMe")
+          print("getMe:", json.dumps(me, ensure_ascii=False))
+          bot_id = (me.get("result") or {}).get("id")
+          print("bot id:", bot_id)
+          for handle in ("@mohammedmony0", "@LinkShareGroup15"):
+              print("=== getChat", handle, json.dumps(api("getChat", chat_id=handle), ensure_ascii=False))
+              print("=== getChatMember", handle, json.dumps(api("getChatMember", chat_id=handle, user_id=bot_id), ensure_ascii=False))
+          PY

@@ -57,6 +57,9 @@ TYPE_ICON = {"channel": "📣", "group": "👥", "bot": "🤖"}
 STATUS_LABEL = Labels({"active": "شغال", "paused": "موقوف", "completed": "خلص"})
 CLAIM_LABEL = Labels({"pending_review": "مستني صاحب الإعلان (٢٤ ساعة)",
                       "confirmed": "اتقبل ✅", "rejected": "اترفض ❌"})
+PENDING_CLAIM_TEXT = ("عندك طلب مستني على الإعلان ده — راجعه الأول، وبعدها تقدر تحذف/توقف.")
+
+
 def auto_note():
     """The 24h review notice, in the language of whoever is reading it."""
     return tr("⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي.")
@@ -1052,6 +1055,10 @@ def toggle_listing(chat_id, message_id, listing_id, tg_user):
     except StoreError as exc:
         log.error("set_listing_status failed: %s", exc)
         msg = str(exc)
+        if "pending claim" in msg:
+            edit(chat_id, message_id, "⚠️ " + tr(PENDING_CLAIM_TEXT),
+                 [[{"text": tr("📥 المستني"), "callback_data": "inbox"}], back_row()])
+            return
         if "permanent listing" in msg:
             hint = tr("الإعلان ده دائم، مش بيتوقف.")
         elif "listing limit" in msg:
@@ -1094,6 +1101,10 @@ def do_delete(chat_id, message_id, listing_id, tg_user):
     except StoreError as exc:
         log.error("delete_listing failed: %s", exc)
         msg = str(exc)
+        if "pending claim" in msg:
+            edit(chat_id, message_id, "⚠️ " + tr(PENDING_CLAIM_TEXT),
+                 [[{"text": tr("📥 المستني"), "callback_data": "inbox"}], back_row()])
+            return
         if "listing already paid" in msg:
             hint = tr("الإعلان ده اتدفعت مكافأته لعضو، فمش بيتشال.")
         elif "permanent listing" in msg:

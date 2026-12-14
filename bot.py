@@ -362,19 +362,20 @@ def ref_short(ref):
     return (ref or "").replace("https://t.me/", "").replace("http://t.me/", "").lstrip("@")
 
 
-def listing_block(row, index):
+def listing_block(row, index, me=None):
+    mine = " 👤 <b>(إعلانك)</b>" if me and row.get("owner_id") == me else ""
     return (
-        "%s <b>%s</b> · %s نقطة\n"
+        "%s <b>%s</b>%s · %s نقطة\n"
         "<i>%s</i>\n"
         "المطلوب: %s\n"
         "اللينك: https://t.me/%s"
         % (TYPE_ICON.get(row.get("type"), "•"), html.escape(row.get("title") or ""),
-           row.get("reward_points", 0), TYPE_LABEL.get(row.get("type"), ""),
+           mine, row.get("reward_points", 0), TYPE_LABEL.get(row.get("type"), ""),
            html.escape(row.get("required_action") or ""), ref_short(row.get("telegram_ref")))
     )
 
 
-def section_text(kind, rows, total, q=None, page=0):
+def section_text(kind, rows, total, q=None, page=0, me=None):
     label = TYPE_LABEL.get(kind, "")
     if q:
         head = "🔎 <b>نتايج البحث</b> في %s عن «%s»\nعدد النتايج: %s\n" % (label, html.escape(q), total)
@@ -382,16 +383,17 @@ def section_text(kind, rows, total, q=None, page=0):
         head = "%s <b>%s</b>\nعدد الإعلانات الشغالة: %s\n" % (TYPE_ICON.get(kind, "•"), label, total)
     if not rows:
         extra = "مفيش نتايج بالاسم ده. جرّب كلمة تانية." if q else \
-            "مفيش إعلانات هنا لسه. تقدر تنشر إعلانك انت الأول 👇"
+            "مفيش إعلانات في القسم ده لسه. تقدر تنشر إعلانك انت الأول 👇"
         return head + "\n" + extra
-    body = "\n\n".join(listing_block(r, i) for i, r in enumerate(rows))
+    body = "\n\n".join(listing_block(r, i, me) for i, r in enumerate(rows))
     return head + "\n" + body + "\n\n👇 دوس على الإعلان اللي عايز تعمله."
 
 
-def section_keyboard(kind, rows, page, pages, prefix="list"):
+def section_keyboard(kind, rows, page, pages, prefix="list", me=None):
     kb = []
     for row in rows:
-        kb.append([{"text": "✅ %s · %s نقطة" % ((row.get("title") or "")[:28], row.get("reward_points", 0)),
+        mark = "👤 " if me and row.get("owner_id") == me else "✅ "
+        kb.append([{"text": "%s%s · %s نقطة" % (mark, (row.get("title") or "")[:28], row.get("reward_points", 0)),
                     "callback_data": "card:%s" % row["id"]}])
     if pages > 1:
         kb.append(pager(kind, page, pages, prefix))
@@ -429,8 +431,8 @@ def show_section(chat_id, message_id, kind, tg_user, page=0, q=None):
     page = max(0, int(page))
     try:
         rows = store.listings_page(kind=kind, q=q, offset=page * PAGE, limit=PAGE,
-                                   exclude_owner=profile["id"])
-        total = store.listings_total(kind=kind, q=q, exclude_owner=profile["id"])
+                                   )
+        total = store.listings_total(kind=kind, q=q, )
     except StoreError as exc:
         log.error("listings_page failed: %s", exc)
         edit(chat_id, message_id, "مش قادر أجيب الإعلانات دلوقتي. جرّب تاني.", [back_row()])
@@ -439,9 +441,9 @@ def show_section(chat_id, message_id, kind, tg_user, page=0, q=None):
     if page >= pages:
         page = pages - 1
         rows = store.listings_page(kind=kind, q=q, offset=page * PAGE, limit=PAGE,
-                                   exclude_owner=profile["id"])
-    edit(chat_id, message_id, section_text(kind, rows, total, q, page),
-         section_keyboard(kind, rows, page, pages))
+                                   )
+    edit(chat_id, message_id, section_text(kind, rows, total, q, page, profile["id"]),
+         section_keyboard(kind, rows, page, pages, me=profile["id"]))
 
 
 def show_card(chat_id, message_id, listing_id, tg_user):
@@ -992,15 +994,16 @@ def run_search(chat_id, tg_user, query):
         send(chat_id, "اكتب كلمتين على الأقل للبحث.")
         return True
     try:
-        rows = store.listings_page(kind=kind, q=q, offset=0, limit=PAGE, exclude_owner=profile["id"])
-        total = store.listings_total(kind=kind, q=q, exclude_owner=profile["id"])
+        rows = store.listings_page(kind=kind, q=q, offset=0, limit=PAGE, )
+        total = store.listings_total(kind=kind, q=q, )
     except StoreError as exc:
         log.error("search failed: %s", exc)
         send(chat_id, "مش قادر أدور دلوقتي. جرّب تاني.")
         return True
     SESSIONS[chat_id] = {"step": "search_page", "kind": kind, "q": q, "page": 0}
     pages = max(1, (total + PAGE - 1) // PAGE)
-    send(chat_id, section_text(kind, rows, total, q), section_keyboard(kind, rows, 0, pages, prefix="spage"))
+    send(chat_id, section_text(kind, rows, total, q, me=profile["id"]),
+         section_keyboard(kind, rows, 0, pages, prefix="spage", me=profile["id"]))
     return True
 
 
@@ -1014,18 +1017,18 @@ def search_page(chat_id, message_id, page, tg_user):
     if not profile:
         return
     try:
-        total = store.listings_total(kind=kind, q=q, exclude_owner=profile["id"])
+        total = store.listings_total(kind=kind, q=q, )
         pages = max(1, (total + PAGE - 1) // PAGE)
         page = max(0, min(int(page), pages - 1))
         rows = store.listings_page(kind=kind, q=q, offset=page * PAGE, limit=PAGE,
-                                   exclude_owner=profile["id"])
+                                   )
     except StoreError:
         edit(chat_id, message_id, "مش قادر أدور دلوقتي.", [back_row()])
         return
     session["page"] = page
     SESSIONS[chat_id] = session
-    edit(chat_id, message_id, section_text(kind, rows, total, q, page),
-         section_keyboard(kind, rows, page, pages, prefix="spage"))
+    edit(chat_id, message_id, section_text(kind, rows, total, q, page, profile["id"]),
+         section_keyboard(kind, rows, page, pages, prefix="spage", me=profile["id"]))
 
 
 # ---------------------------------------------------------------- publish

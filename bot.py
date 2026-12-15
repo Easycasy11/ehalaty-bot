@@ -2104,6 +2104,8 @@ def show_reminders(chat_id, message_id, tg_user):
 def delete_reminder(chat_id, message_id, reminder_id, tg_user):
     try:
         store.delete_reminder(int(reminder_id), tg_user.get("id"))
+    except (TypeError, ValueError):
+        log.warning("delete_reminder: bad reminder id %r", reminder_id)
     except Exception as exc:
         log.warning("delete_reminder failed: %s", exc)
     show_reminders(chat_id, message_id, tg_user)
@@ -2125,6 +2127,10 @@ def reminder_sweep():
     for row in rows or []:
         try:
             store.mark_reminder_sent(row.get("id"))
+            try:
+                set_lang((store.linked_profile(row.get("telegram_id")) or {}).get("language"))
+            except Exception:
+                set_lang(DEFAULT_LANG)
             send(row.get("telegram_id"),
                  tr("⏰ <b>تذكير</b>\n\n%s") % html.escape(row.get("text") or ""),
                  [[{"text": tr("🧰 أدوات"), "callback_data": "tools"}], back_row()])
@@ -2255,7 +2261,7 @@ LINK_RE = re.compile(r"(https?://|www\.|t\.me/|telegram\.me/|joinchat/|chat\.wha
 def group_settings(chat_id, force=False):
     now = time.time()
     cached = GROUP_SETTINGS["cache"].get(chat_id)
-    if cached is not None and not force and now - GROUP_SETTINGS["loaded"].get(chat_id, 0) < 60:
+    if chat_id in GROUP_SETTINGS["cache"] and not force and now - GROUP_SETTINGS["loaded"].get(chat_id, 0) < 60:
         return cached
     try:
         row = store.group_settings(chat_id)

@@ -8,6 +8,7 @@ running the bot from a machine that only has the database password.
 Every write that moves points goes through a SQL function in sql/, so the bot
 and the website share one set of rules and one ledger.
 """
+import json
 import os
 import secrets
 import string
@@ -324,3 +325,61 @@ class PgStore:
     def attribute_referral(self, user_id, code):
         row = self._one("select public.bot_attribute_referral(%s, %s) as r", (user_id, code))
         return row["r"] if row else None
+
+    # ---------- free extras: caches, reminders, group settings, weekly contest ----------
+    def kv_get(self, key):
+        row = self._one("select value from public.bot_kv where key = %s", (key,))
+        return row["value"] if row else None
+
+    def kv_set(self, key, value):
+        self._exec("insert into public.bot_kv (key, value, updated_at) values (%s, %s::jsonb, now())"
+                   " on conflict (key) do update set value = excluded.value, updated_at = now()",
+                   (key, json.dumps(value, default=str)))
+        return True
+
+    def add_reminder(self, tg_id, text, due_at):
+        return self._one("insert into public.bot_reminders (telegram_id, text, due_at)"
+                         " values (%s, %s, %s) returning id, text, due_at", (tg_id, text, due_at))
+
+    def due_reminders(self, limit=50):
+        return self._all("select id, telegram_id, text, due_at from public.bot_reminders"
+                         " where sent_at is null and due_at <= now() order by due_at limit %s", (limit,))
+
+    def mark_reminder_sent(self, reminder_id):
+        self._exec("update public.bot_reminders set sent_at = now() where id = %s", (reminder_id,))
+        return True
+
+    def my_reminders(self, tg_id, limit=10):
+        return self._all("select id, text, due_at from public.bot_reminders"
+                         " where telegram_id = %s and sent_at is null order by due_at limit %s", (tg_id, limit))
+
+    def delete_reminder(self, reminder_id, tg_id):
+        self._exec("delete from public.bot_reminders where id = %s and telegram_id = %s", (reminder_id, tg_id))
+        return True
+
+    def group_settings(self, chat_id):
+        return self._one("select chat_id, title, antilink, welcome, welcome_text"
+                         " from public.bot_group_settings where chat_id = %s", (chat_id,))
+
+    def set_group_settings(self, chat_id, title=None, **fields):
+        wanted = {k: v for k, v in fields.items()
+                  if k in ("antilink", "welcome", "welcome_text") and v is not None}
+        self._exec("insert into public.bot_group_settings (chat_id, title) values (%s, %s)"
+                   " on conflict (chat_id) do update set title = coalesce(excluded.title,"
+                   " public.bot_group_settings.title), updated_at = now()", (chat_id, title))
+        for key, value in wanted.items():
+            self._exec("update public.bot_group_settings set %s = %%s, updated_at = now() where chat_id = %%s" % key,
+                       (value, chat_id))
+        return self.group_settings(chat_id)
+
+    def week_earners(self, start, end, limit=3):
+        return self._all("select user_id, earned from public.bot_week_earners(%s, %s, %s)",
+                         (start, end, int(limit)))
+
+    def top_members(self, limit=3):
+        return self._all("select user_id, earned from public.bot_top_members(%s)", (int(limit),))
+
+    def award_week(self, week, place, user_id, amount):
+        row = self._one("select public.bot_award_week(%s, %s, %s, %s) as ok",
+                        (week, int(place), user_id, int(amount)))
+        return bool(row and row["ok"])

@@ -5,6 +5,8 @@ Reads go straight to the tables; writes that must respect the site's points
 rules go through small SQL functions that take an explicit user id, so the
 economics stay in one place (the database).
 """
+import datetime
+import json
 import os
 import secrets
 import string
@@ -374,3 +376,76 @@ class Store:
     def delete_listing(self, listing_id, actor_id):
         self._rpc("bot_delete_listing", {"p_id": listing_id, "p_actor": actor_id})
         return True
+
+    # ---------- free extras: caches, reminders, group settings, weekly contest ----------
+    def kv_get(self, key):
+        rows = self._select("bot_kv", {"key": "eq.%s" % key, "select": "value", "limit": "1"})
+        value = rows[0].get("value") if rows else None
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except ValueError:
+                return None
+        return value
+
+    def kv_set(self, key, value):
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        payload = {"key": key, "value": value, "updated_at": now}
+        rows = self._select("bot_kv", {"key": "eq.%s" % key, "select": "key", "limit": "1"})
+        if rows:
+            self._request("PATCH", "/rest/v1/bot_kv?key=eq.%s" % key, json=payload)
+        else:
+            self._request("POST", "/rest/v1/bot_kv", json=payload)
+        return True
+
+    def add_reminder(self, tg_id, text, due_at):
+        rows = self._request("POST", "/rest/v1/bot_reminders",
+                             json={"telegram_id": tg_id, "text": text, "due_at": due_at.isoformat()})
+        return rows[0] if rows else None
+
+    def due_reminders(self, limit=50):
+        return self._select("bot_reminders", {"sent_at": "is.null", "due_at": "lte.now()",
+                                              "select": "id,telegram_id,text,due_at",
+                                              "order": "due_at.asc", "limit": str(limit)})
+
+    def mark_reminder_sent(self, reminder_id):
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        self._request("PATCH", "/rest/v1/bot_reminders?id=eq.%s" % reminder_id, json={"sent_at": now})
+        return True
+
+    def my_reminders(self, tg_id, limit=10):
+        return self._select("bot_reminders", {"telegram_id": "eq.%s" % tg_id, "sent_at": "is.null",
+                                              "select": "id,text,due_at", "order": "due_at.asc",
+                                              "limit": str(limit)})
+
+    def delete_reminder(self, reminder_id, tg_id):
+        self._request("DELETE", "/rest/v1/bot_reminders?id=eq.%s&telegram_id=eq.%s" % (reminder_id, tg_id))
+        return True
+
+    def group_settings(self, chat_id):
+        rows = self._select("bot_group_settings", {"chat_id": "eq.%s" % chat_id, "limit": "1"})
+        return rows[0] if rows else None
+
+    def set_group_settings(self, chat_id, title=None, **fields):
+        payload = {k: v for k, v in fields.items() if v is not None}
+        if title:
+            payload["title"] = title
+        if self.group_settings(chat_id):
+            if payload:
+                self._request("PATCH", "/rest/v1/bot_group_settings?chat_id=eq.%s" % chat_id, json=payload)
+        else:
+            payload["chat_id"] = chat_id
+            self._request("POST", "/rest/v1/bot_group_settings", json=payload)
+        return self.group_settings(chat_id)
+
+    def week_earners(self, start, end, limit=3):
+        rows = self._rpc("bot_week_earners", {"p_start": start.isoformat(), "p_end": end.isoformat(),
+                                              "p_limit": int(limit)})
+        return rows or []
+
+    def top_members(self, limit=3):
+        return self._rpc("bot_top_members", {"p_limit": int(limit)}) or []
+
+    def award_week(self, week, place, user_id, amount):
+        return bool(self._rpc("bot_award_week", {"p_week": week, "p_place": int(place),
+                                                 "p_user": user_id, "p_amount": int(amount)}))

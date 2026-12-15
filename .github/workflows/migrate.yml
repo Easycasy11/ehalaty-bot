@@ -1,0 +1,30 @@
+name: migrate
+
+# Applies sql/bot_extras.sql whenever it changes, so a deploy never runs the bot
+# against tables that do not exist yet. The file is idempotent: safe to re-run.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sql/bot_extras.sql"
+      - ".github/workflows/migrate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply sql/bot_extras.sql
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::DATABASE_URL secret is missing"
+            exit 1
+          fi
+          psql --version
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_extras.sql

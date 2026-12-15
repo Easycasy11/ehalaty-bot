@@ -1,5 +1,7 @@
 name: admincheck
+
 on: workflow_dispatch
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -21,13 +23,17 @@ jobs:
                   return {"error": str(exc)}
           me = api("getMe")
           bot_id = (me.get("result") or {}).get("id")
-          out.append("- bot: %s (id %s)" % ((me.get("result") or {}).get("username"), bot_id))
-          for handle in ("@mohammedmony0", "@LinkShareGroup15"):
-              chat = api("getChat", chat_id=handle)
+          out.append("- bot: @%s (id %s)" % ((me.get("result") or {}).get("username"), bot_id))
+          out.append("- privacy mode off (reads all group messages): %s"
+                     % (me.get("result") or {}).get("can_read_all_group_messages"))
+          for handle in ("@Easycash26", "@LinkShareGroup15", "-1004418581567"):
               member = api("getChatMember", chat_id=handle, user_id=bot_id)
-              status = ((member.get("result") or {}).get("status")) or member.get("description") or member.get("error")
-              out.append("- **%s** → getChatMember: `%s` · getChat: `%s`" % (
-                  handle, status, (chat.get("result") or {}).get("type") or chat.get("description") or chat.get("error")))
+              res = member.get("result") or {}
+              status = res.get("status") or member.get("description") or member.get("error")
+              rights = {k: res.get(k) for k in ("can_post_messages", "can_delete_messages",
+                                                "can_pin_messages", "can_invite_users",
+                                                "can_restrict_members") if k in res}
+              out.append("- %s -> getChatMember: %s %s" % (handle, status, json.dumps(rights, ensure_ascii=False)))
           summary = "\n".join(out)
           print(summary)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:

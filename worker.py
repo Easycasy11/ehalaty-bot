@@ -44,10 +44,22 @@ def hold_lock():
 
 
 SWEEP_EVERY_MINUTES = 30
+REMINDER_EVERY_SECONDS = 30
+
+
+def reminders_forever():
+    """Personal reminders go out on time, not on the 30-minute sweep."""
+    import bot
+    while True:
+        try:
+            bot.reminder_sweep()
+        except Exception:
+            log.exception("reminder sweep crashed")
+        time.sleep(REMINDER_EVERY_SECONDS)
 
 
 def sweep_forever():
-    """One loop for the background work: 24h auto-approval and the clawback check."""
+    """One loop for the background work: auto-approval, promo orders, clawback and the weekly contest."""
     import bot
     while True:
         try:
@@ -68,6 +80,12 @@ def sweep_forever():
                 log.info("clawback sweep finished: %s member(s) charged", moved)
         except Exception:
             log.exception("clawback sweep crashed")
+        try:
+            paid = bot.contest_sweep()
+            if paid:
+                log.info("weekly contest: %s bonus(es) paid", paid)
+        except Exception:
+            log.exception("weekly contest crashed")
         time.sleep(SWEEP_EVERY_MINUTES * 60)
 
 
@@ -79,6 +97,7 @@ def main():
     os.environ.setdefault("RUN_MINUTES", "350")
     import bot
     threading.Thread(target=sweep_forever, daemon=True).start()
+    threading.Thread(target=reminders_forever, daemon=True).start()
     bot.main()
 
 

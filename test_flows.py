@@ -29,11 +29,11 @@ class FakeStore:
     def ensure_user(self, tg_id, username=None, first_name=None):
         uid = "u2" if tg_id == 555002 else "u1"
         return {"id": uid, "display_name": first_name or "عضو", "points": POINTS[uid],
-                "invite_code": "FBA7FC77", "is_banned": False}
+                "invite_code": "FBA7FC77", "is_banned": False, "language": "ar"}
 
     def profile(self, user_id):
         return {"id": user_id, "display_name": "عضو", "points": POINTS[user_id],
-                "invite_code": "FBA7FC77", "is_banned": False}
+                "invite_code": "FBA7FC77", "is_banned": False, "language": "ar"}
 
     def linked_profile(self, tg_id):
         return None

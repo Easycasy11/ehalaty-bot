@@ -8,6 +8,8 @@ ledger), managing your own listings, search, balance and the referral link.
 Long polling only, so it runs on any small always-on host, or from a scheduled
 CI runner (see worker.py).
 """
+import ast
+import datetime
 import html
 import logging
 import os
@@ -433,6 +435,8 @@ def main_menu():
         [{"text": tr("➕ انشر إعلان"), "callback_data": "new"}],
         [{"text": tr("💰 رصيدي"), "callback_data": "balance"},
          {"text": tr("🔗 لينك الإحالة"), "callback_data": "invite"}],
+        [{"text": tr("🧰 أدوات"), "callback_data": "tools"},
+         {"text": tr("⏰ تذكير"), "callback_data": "remind"}],
         [{"text": tr("🌐 الموقع"), "url": SITE},
          {"text": tr("🌐 اللغة"), "callback_data": "lang"}],
     ]
@@ -1404,6 +1408,9 @@ def ask_title(chat_id, message_id, kind):
 def handle_text(chat_id, text, tg_user):
     session = SESSIONS.get(chat_id)
     if not session:
+        if is_reminder_request(text):
+            handle_reminder_text(chat_id, tg_user, text)
+            return
         if re.fullmatch(r"\d{1,6}", text):
             send(chat_id, tr("لو بتحدد <b>عدد الأشخاص</b>، لازم تكون جوّه «➕ انشر إعلان» الأول.\n\n"
                           "دوس «➕ انشر إعلان» وامشي في الخطوات، أو «🏠 القائمة» لو عايز تشوف الأقسام."),
@@ -1425,6 +1432,14 @@ def handle_text(chat_id, text, tg_user):
         return
     if step == "search":
         run_search(chat_id, tg_user, text)
+        return
+    if step == "qr":
+        SESSIONS.pop(chat_id, None)
+        send_qr(chat_id, text, tg_user)
+        return
+    if step == "calc":
+        SESSIONS.pop(chat_id, None)
+        do_calc(chat_id, text, tg_user)
         return
 
     if step == "title":
@@ -1650,6 +1665,669 @@ def do_left(chat_id, message_id, claim_id, tg_user):
          [[{"text": tr("👥 المستلمين"), "callback_data": "recv:%s" % c["listing_id"]}], back_row()])
 
 
+# ------------------------------------------------------------ free daily tools
+# Everything here costs nothing: no API key and no monthly fee. The verse and the
+# dollar rate come from free public endpoints and are cached for the whole day,
+# the QR image from a free renderer, and the calculator runs in this process.
+try:
+    from zoneinfo import ZoneInfo
+    CAIRO = ZoneInfo("Africa/Cairo")
+except Exception:  # no tzdata on a very small host
+    import datetime as _dt
+    CAIRO = _dt.timezone(_dt.timedelta(hours=2), "Egypt")
+
+AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+# well-known verses as references only; the text itself always comes from the source
+AYAH_REFS = ["2:255", "94:5", "94:6", "3:139", "2:286", "65:3", "13:28", "8:46", "3:200",
+             "39:53", "2:152", "14:7", "55:60", "6:17", "9:51", "57:4", "2:216", "3:159",
+             "41:30", "49:13", "17:80", "20:114", "25:74", "28:24", "40:44", "59:19",
+             "63:9", "64:11", "76:8", "90:4"]
+AYAH_CACHE = {"day": None, "row": None}
+RATE_CACHE = {"day": None, "rate": None, "updated": None}
+
+
+def local_now():
+    """Now in the owner's timezone, so «الساعة ٥» means 5 where Mohamed lives."""
+    return datetime.datetime.now(CAIRO)
+
+
+def normalise_digits(text):
+    return (text or "").translate(AR_DIGITS)
+
+
+def today_key():
+    return local_now().date().isoformat()
+
+
+def fetch_ayah(ref):
+    r = requests.get("https://api.alquran.cloud/v1/ayah/%s/ar" % ref, timeout=15)
+    data = (r.json() or {}).get("data") or {}
+    text = (data.get("text") or "").strip()
+    if not text:
+        raise ValueError("empty ayah")
+    surah = ((data.get("surah") or {}).get("name") or "").replace("سُورَةُ", "").strip()
+    return {"day": today_key(), "text": text, "surah": surah,
+            "number": data.get("numberInSurah") or "", "ref": ref}
+
+
+def ayah_of_day():
+    """Today's verse, fetched once a day and kept in memory and in bot_kv."""
+    day = today_key()
+    if AYAH_CACHE["day"] == day and AYAH_CACHE["row"]:
+        return AYAH_CACHE["row"]
+    try:
+        cached = store.kv_get("ayah_of_day") or {}
+    except Exception as exc:
+        log.warning("ayah cache read failed: %s", exc)
+        cached = {}
+    if isinstance(cached, dict) and cached.get("day") == day and cached.get("text"):
+        AYAH_CACHE.update(day=day, row=cached)
+        return cached
+    idx = local_now().date().toordinal() % len(AYAH_REFS)
+    try:
+        row = fetch_ayah(AYAH_REFS[idx])
+    except Exception as exc:
+        log.warning("ayah fetch failed: %s", exc)
+        return None
+    AYAH_CACHE.update(day=day, row=row)
+    try:
+        store.kv_set("ayah_of_day", row)
+    except Exception as exc:
+        log.warning("ayah cache write failed: %s", exc)
+    return row
+
+
+def fetch_usd_egp():
+    r = requests.get("https://open.er-api.com/v6/latest/USD", timeout=15)
+    data = r.json() or {}
+    rate = (data.get("rates") or {}).get("EGP")
+    if not rate:
+        raise ValueError("no EGP rate in the answer")
+    return {"rate": float(rate), "updated": data.get("time_last_update_utc") or ""}
+
+
+def usd_egp():
+    """USD -> EGP for today, cached in memory and in the database for the whole day."""
+    day = today_key()
+    if RATE_CACHE["day"] == day and RATE_CACHE["rate"]:
+        return RATE_CACHE
+    try:
+        cached = store.kv_get("usd_egp") or {}
+    except Exception:
+        cached = {}
+    if isinstance(cached, dict) and cached.get("day") == day and cached.get("rate"):
+        RATE_CACHE.update(day=day, rate=cached["rate"], updated=cached.get("updated"))
+        return RATE_CACHE
+    try:
+        fresh = fetch_usd_egp()
+    except Exception as exc:
+        log.warning("rate fetch failed: %s", exc)
+        return RATE_CACHE if RATE_CACHE.get("rate") else None
+    RATE_CACHE.update(day=day, rate=fresh["rate"], updated=fresh["updated"])
+    try:
+        store.kv_set("usd_egp", {"day": day, "rate": fresh["rate"], "updated": fresh["updated"]})
+    except Exception as exc:
+        log.warning("rate cache write failed: %s", exc)
+    return RATE_CACHE
+
+
+def qr_image_url(text):
+    """A PNG URL Telegram can fetch itself, so the bot needs no image library."""
+    return ("https://api.qrserver.com/v1/create-qr-code/?size=600x600&data="
+            + quote((text or "")[:1200], safe=""))
+
+
+CALC_CHARS = re.compile(r"^[0-9+\-*/%().]+$")
+
+
+def safe_calc(expr):
+    """A tiny calculator: numbers, + - * / % ** and parentheses. Never raw eval."""
+    raw = normalise_digits(expr or "").replace("×", "*").replace("÷", "/").replace("^", "**")
+    raw = raw.replace("٫", ".").replace(" ", "")
+    if not raw or len(raw) > 60:
+        raise ValueError(tr("اكتب مسألة أقصر."))
+    if not CALC_CHARS.match(raw):
+        raise ValueError(tr("الحاسبة بتفهم أرقام و + - * / % ( ) بس."))
+    tree = ast.parse(raw, mode="eval")
+    allowed = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Constant, ast.Load,
+               ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+               ast.USub, ast.UAdd)
+    for node in ast.walk(tree):
+        if not isinstance(node, allowed):
+            raise ValueError(tr("الحاسبة بتفهم أرقام و + - * / % ( ) بس."))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+            right = getattr(node.right, "value", 0)
+            if abs(float(right)) > 1000:
+                raise ValueError(tr("الرقم كبير أوي."))
+    value = eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}}, {})
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            raise ValueError(tr("مش قادر أحسب ده."))
+        if abs(value) >= 1e15:
+            shown = "%g" % value
+        elif abs(value - round(value)) < 1e-9:
+            shown = str(int(round(value)))
+        else:
+            shown = ("%.6f" % value).rstrip("0").rstrip(".")
+    else:
+        shown = str(value)
+    return raw, shown
+
+
+def show_tools(chat_id, message_id, tg_user):
+    text = (tr("🧰 <b>أدوات يومية</b>\n\n"
+               "كلها مجانية، مفيش أي تكلفة شهرية:\n"
+               "📖 آية اليوم\n"
+               "💵 سعر الدولار مقابل الجنيه\n"
+               "🔳 QR code لأي لينك أو نص\n"
+               "🧮 حاسبة سريعة\n"
+               "⏰ تذكير شخصي"))
+    kb = [[{"text": tr("📖 آية اليوم"), "callback_data": "tool:ayah"},
+           {"text": tr("💵 سعر الدولار"), "callback_data": "tool:rate"}],
+          [{"text": tr("🔳 QR code"), "callback_data": "tool:qr"},
+           {"text": tr("🧮 حاسبة"), "callback_data": "tool:calc"}],
+          [{"text": tr("⏰ تذكيراتي"), "callback_data": "reminders"}],
+          back_row()]
+    if message_id:
+        edit(chat_id, message_id, text, kb)
+    else:
+        send(chat_id, text, kb)
+
+
+def tool_screen(chat_id, message_id, which, tg_user):
+    if which == "ayah":
+        row = ayah_of_day()
+        if not row:
+            edit(chat_id, message_id, tr("مش قادر أجيب آية اليوم دلوقتي. جرّب تاني بعد شوية."),
+                 [[{"text": tr("🔄 جرّب تاني"), "callback_data": "tool:ayah"}], back_row()])
+            return
+        text = (tr("📖 <b>آية اليوم</b>\n\n«%s»\n\nسورة %s — آية %s")
+                % (row.get("text"), row.get("surah") or "", row.get("number") or ""))
+        edit(chat_id, message_id, text, [[{"text": tr("🔙 رجوع"), "callback_data": "tools"}], back_row()])
+        return
+    if which == "rate":
+        data = usd_egp()
+        if not data:
+            edit(chat_id, message_id, tr("مش قادر أجيب سعر الدولار دلوقتي. جرّب تاني بعد شوية."),
+                 [[{"text": tr("🔄 جرّب تاني"), "callback_data": "tool:rate"}], back_row()])
+            return
+        updated = (data.get("updated") or "").strip()
+        text = tr("💵 <b>الدولار النهاردة</b>\n\n1 دولار = <b>%s</b> جنيه\n\nالمصدر: open.er-api.com") % (
+            ("%.2f" % float(data["rate"])))
+        if updated:
+            text += tr("\nآخر تحديث من المصدر: %s") % html.escape(updated)
+        text += tr("\n\nالسعر بيتحدث مرة كل يوم.")
+        edit(chat_id, message_id, text, [[{"text": tr("🔄 تحديث"), "callback_data": "tool:rate"}], back_row()])
+        return
+    if which == "qr":
+        SESSIONS[chat_id] = {"step": "qr"}
+        edit(chat_id, message_id,
+             tr("🔳 <b>QR code</b>\n\nابعت اللينك أو النص اللي عايزه في صورة QR:"),
+             [[{"text": tr("إلغاء"), "callback_data": "tools"}], back_row()])
+        return
+    if which == "calc":
+        SESSIONS[chat_id] = {"step": "calc"}
+        edit(chat_id, message_id,
+             tr("🧮 <b>حاسبة</b>\n\nابعت المسألة، مثال: <code>1250 * 12</code> أو <code>(90 + 10) / 4</code>"),
+             [[{"text": tr("إلغاء"), "callback_data": "tools"}], back_row()])
+        return
+    show_tools(chat_id, message_id, tg_user)
+
+
+def send_qr(chat_id, text, tg_user):
+    if len((text or "").strip()) < 2:
+        send(chat_id, tr("ابعت نص أو لينك أطول من كده."), [[{"text": tr("🔳 تاني"), "callback_data": "tool:qr"}], back_row()])
+        return
+    photo = qr_image_url(text.strip())
+    result = send_photo(chat_id, photo, tr("🔳 QR جاهز: %s") % html.escape(text.strip()[:120]))
+    log.info("qr for %s: %s", tg_user.get("id"), "sent" if result else "failed")
+    if not result:
+        send(chat_id, tr("مش قادر أعمل الصورة دلوقتي. جرّب تاني بعد شوية."),
+             [[{"text": tr("🔳 تاني"), "callback_data": "tool:qr"}], back_row()])
+
+
+def do_calc(chat_id, text, tg_user):
+    try:
+        expr, value = safe_calc(text)
+    except ValueError as exc:
+        send(chat_id, "%s\n\n%s" % (html.escape(str(exc)), tr("مثال: <code>1250 * 12</code>")),
+             [[{"text": tr("🧮 تاني"), "callback_data": "tool:calc"}], back_row()])
+        return
+    send(chat_id, tr("🧮 <code>%s</code> = <b>%s</b>") % (html.escape(expr), value),
+         [[{"text": tr("🧮 تاني"), "callback_data": "tool:calc"}], back_row()])
+
+
+# ------------------------------------------------------------- personal reminders
+# «فكرني بكرة الساعة 5 أدفع الفاتورة». The bot stores the reminder and a small
+# background loop in worker.py sends it when its time comes.
+REMIND_TRIGGERS = ("فكرني", "فكرّني", "فكرنى", "ذكرني", "ذكرّني", "افتكرني", "remind me", "напомни")
+
+
+def is_reminder_request(text):
+    low = normalise_digits(text or "").lower()
+    return any(word in low for word in REMIND_TRIGGERS)
+
+
+def reminder_duration(text):
+    """Minutes from «بعد ٣٠ دقيقة» / «بعد ساعتين» / «بعد نص ساعة», or None."""
+    t = normalise_digits(text)
+    if re.search(r"بعد\s*نص\s*ساعة", t):
+        return 30
+    if re.search(r"بعد\s*ربع\s*ساعة", t):
+        return 15
+    m = re.search(r"بعد\s*(\d{1,4})\s*(?:دقيقة|دقيقه|دقايق|دقائق|min|mins|minute|minutes)", t)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"بعد\s*(\d{1,3})\s*(?:ساعة|ساعه|ساعات|hour|hours)", t)
+    if m:
+        return int(m.group(1)) * 60
+    if re.search(r"بعد\s*ساعتين|بعد\s*ساعتان", t):
+        return 120
+    if re.search(r"بعد\s*ساعة|بعد\s*ساعه", t):
+        return 60
+    m = re.search(r"بعد\s*(\d{1,2})\s*(?:يوم|أيام|ايام|day|days)", t)
+    if m:
+        return int(m.group(1)) * 24 * 60
+    if re.search(r"بعد\s*يوم", t):
+        return 24 * 60
+    m = re.search(r"in\s*(\d{1,3})\s*(?:min|mins|minutes)", t)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"in\s*(\d{1,2})\s*(?:hour|hours)", t)
+    if m:
+        return int(m.group(1)) * 60
+    return None
+
+
+def reminder_day_offset(text):
+    t = normalise_digits(text)
+    if re.search(r"بعد\s*بكرة|بعد\s*بكره|بعد\s*غد|day after tomorrow", t):
+        return 2
+    if re.search(r"بكرة|بكره|غدا|غداً|tomorrow", t):
+        return 1
+    return 0
+
+
+def reminder_clock(text):
+    """(hour, minute) from «الساعة 5» / «الساعة 5:30» / «5 مساءً», or None."""
+    t = normalise_digits(text)
+    m = re.search(r"(?:الساعة|الساعه)\s*(\d{1,2})(?::(\d{2}))?", t) or re.search(r"\b(\d{1,2}):(\d{2})\b", t)
+    if not m:
+        return None
+    hour, minute = int(m.group(1)), int(m.group(2) or 0)
+    if hour > 23 or minute > 59:
+        return None
+    evening = re.search(r"مساء|مساءً|بالليل|بعد الضهر|بعد الظهر|العصر|pm", t)
+    morning = re.search(r"الصبح|الفجر|صباح|am", t)
+    if evening and hour < 12:
+        hour += 12
+    elif morning and hour == 12:
+        hour = 0
+    elif not evening and not morning and 1 <= hour <= 11:
+        hour += 12  # «الساعة 5» means 5 in the evening unless they said otherwise
+    return hour, minute
+
+
+TIME_WORDS = (
+    r"(?:الساعة|الساعه)\s*\d{1,2}(?::\d{2})?", r"\b\d{1,2}:\d{2}\b",
+    r"بعد\s*(?:نص|ربع)\s*ساعة", r"بعد\s*\d{1,4}\s*(?:دقيقة|دقيقه|دقايق|دقائق|min|mins|minute|minutes)",
+    r"بعد\s*\d{1,3}\s*(?:ساعة|ساعه|ساعات|ساعتين|ساعتان|hour|hours)",
+    r"بعد\s*(?:ساعة|ساعه|ساعتين|ساعتان)", r"بعد\s*\d{1,2}\s*(?:يوم|أيام|ايام|day|days)",
+    r"بعد\s*يوم", r"بعد\s*بكرة|بعد\s*بكره|بعد\s*غد", r"بكرة|بكره|غدا|غداً|tomorrow|today",
+    r"النهاردة|النهارده|اليوم", r"الصبح|بالليل|مساءً|مساء|بعد الضهر|بعد الظهر|العصر|صباح",
+    r"in\s*\d{1,3}\s*(?:min|mins|minutes|hour|hours)", r"\bpm\b|\bam\b",
+)
+
+
+def parse_reminder(text, now=None):
+    """(due time in Cairo, what to remind about) or (None, None) when it is unclear."""
+    now = now or local_now()
+    raw = normalise_digits((text or "").strip())
+    low = raw.lower()
+    cut = None
+    for word in REMIND_TRIGGERS:
+        pos = low.find(word)
+        if pos >= 0:
+            cut = (pos, word)
+            break
+    if not cut:
+        return None, None
+    body = (raw[:cut[0]] + " " + raw[cut[0] + len(cut[1]):]).strip(" :،,-")
+    minutes = reminder_duration(body)
+    offset = reminder_day_offset(body)
+    clock = reminder_clock(body)
+    if minutes:
+        due = now + datetime.timedelta(minutes=minutes)
+    elif clock:
+        hour, minute = clock
+        due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if offset:
+            due += datetime.timedelta(days=offset)
+        elif due <= now:
+            due += datetime.timedelta(days=1)  # that time already passed today
+    elif offset:
+        due = (now + datetime.timedelta(days=offset)).replace(hour=9, minute=0, second=0, microsecond=0)
+    else:
+        return None, None
+    what = body
+    for pattern in TIME_WORDS:
+        what = re.sub(pattern, " ", what, flags=re.IGNORECASE)
+    what = re.sub(r"^(?:إن|ان|أن|على|علي|عشان|بخصوص|بشأن)\s+", "", what.strip())
+    what = re.sub(r"\s+", " ", what).strip(" :،,.-")
+    return due, what[:300]
+
+
+def when_text(due, now=None):
+    now = now or local_now()
+    days = (due.date() - now.date()).days
+    label = {0: tr("النهاردة"), 1: tr("بكرة"), 2: tr("بعد بكرة")}.get(days) or due.strftime("%Y-%m-%d")
+    return tr("%s الساعة %s") % (label, due.strftime("%H:%M"))
+
+
+def start_reminder(chat_id, message_id, tg_user):
+    text = (tr("⏰ <b>تذكير شخصي</b>\n\n"
+               "اكتب رسالتك بالشكل ده:\n"
+               "<code>فكرني بكرة الساعة 5 أدفع الفاتورة</code>\n\n"
+               "بفهم: بكرة / النهاردة / بعد ٣٠ دقيقة / بعد ساعتين / الساعة ٥:٣٠ مساءً."))
+    kb = [[{"text": tr("📋 تذكيراتي"), "callback_data": "reminders"}], back_row()]
+    if message_id:
+        edit(chat_id, message_id, text, kb)
+    else:
+        send(chat_id, text, kb)
+
+
+def handle_reminder_text(chat_id, tg_user, text):
+    due, what = parse_reminder(text)
+    if not due:
+        send(chat_id, tr("مش فاهم الوقت 🤔\n\nاكتبها كده: <code>فكرني بكرة الساعة 5 أدفع الفاتورة</code>"),
+             [[{"text": tr("📋 تذكيراتي"), "callback_data": "reminders"}], back_row()])
+        return
+    now = local_now()
+    if due <= now + datetime.timedelta(minutes=1):
+        send(chat_id, tr("الوقت ده عدّى خلاص. ابعت وقت جاي."), [[{"text": tr("🏠 القائمة"), "callback_data": "menu"}]])
+        return
+    if due > now + datetime.timedelta(days=365):
+        send(chat_id, tr("أقرب من سنة، لو سمحت."), [[{"text": tr("🏠 القائمة"), "callback_data": "menu"}]])
+        return
+    try:
+        mine = store.my_reminders(tg_user.get("id"), limit=50)
+        if len(mine) >= 20:
+            send(chat_id, tr("عندك 20 تذكير مستنيين. امسح واحد الأول من «📋 تذكيراتي»."),
+                 [[{"text": tr("📋 تذكيراتي"), "callback_data": "reminders"}], back_row()])
+            return
+        store.add_reminder(tg_user.get("id"), what or tr("تذكير"), due)
+    except Exception as exc:
+        log.warning("add_reminder failed: %s", exc)
+        send(chat_id, tr("التذكيرات لسه بتتظبط على السيرفر. جرّب تاني بعد شوية."),
+             [[{"text": tr("🏠 القائمة"), "callback_data": "menu"}]])
+        return
+    send(chat_id, tr("⏰ تمام، هفكرك %s:\n<b>%s</b>") % (when_text(due, now), html.escape(what or tr("تذكير"))),
+         [[{"text": tr("📋 تذكيراتي"), "callback_data": "reminders"}], back_row()])
+
+
+def show_reminders(chat_id, message_id, tg_user):
+    try:
+        rows = store.my_reminders(tg_user.get("id"), limit=10)
+    except Exception as exc:
+        log.warning("my_reminders failed: %s", exc)
+        rows = []
+    if not rows:
+        edit(chat_id, message_id,
+             tr("📋 <b>تذكيراتي</b>\n\nمفيش تذكيرات. اكتب مثلاً:\n<code>فكرني بكرة الساعة 5 أدفع الفاتورة</code>"),
+             [[{"text": tr("⏰ تذكير جديد"), "callback_data": "remind"}], back_row()])
+        return
+    lines = []
+    kb = []
+    for row in rows:
+        due = row.get("due_at")
+        due_local = None
+        if isinstance(due, str):
+            try:
+                due_local = datetime.datetime.fromisoformat(due.replace("Z", "+00:00")).astimezone(CAIRO)
+            except Exception:
+                due_local = None
+        elif due:
+            try:
+                due_local = due.astimezone(CAIRO)
+            except Exception:
+                due_local = None
+        when = when_text(due_local) if due_local else ""
+        lines.append(tr("• %s — %s") % (when, html.escape((row.get("text") or "")[:80])))
+        kb.append([{"text": tr("🗑️ امسح: %s") % ((row.get("text") or "")[:24]), "callback_data": "rdel:%s" % row.get("id")}])
+    kb.append([{"text": tr("⏰ تذكير جديد"), "callback_data": "remind"}])
+    kb.append(back_row())
+    edit(chat_id, message_id, tr("📋 <b>تذكيراتي</b>\n\n%s") % "\n".join(lines), kb)
+
+
+def delete_reminder(chat_id, message_id, reminder_id, tg_user):
+    try:
+        store.delete_reminder(int(reminder_id), tg_user.get("id"))
+    except Exception as exc:
+        log.warning("delete_reminder failed: %s", exc)
+    show_reminders(chat_id, message_id, tg_user)
+
+
+def reminder_sweep():
+    """Send every reminder whose time has come. Called from the worker loop."""
+    try:
+        if int(store.setting("reminders_enabled", 1) or 0) != 1:
+            return 0
+    except Exception:
+        pass
+    try:
+        rows = store.due_reminders(limit=50)
+    except Exception as exc:
+        log.warning("reminder sweep skipped: %s", exc)
+        return 0
+    sent = 0
+    for row in rows or []:
+        try:
+            store.mark_reminder_sent(row.get("id"))
+            send(row.get("telegram_id"),
+                 tr("⏰ <b>تذكير</b>\n\n%s") % html.escape(row.get("text") or ""),
+                 [[{"text": tr("🧰 أدوات"), "callback_data": "tools"}], back_row()])
+            sent += 1
+        except Exception:
+            log.exception("reminder %s failed", row.get("id"))
+    if sent:
+        log.info("reminders sent: %s", sent)
+    return sent
+
+
+# --------------------------------------------------------------- weekly contest
+# The top three earners of the week that just finished get a bonus. The award is
+# paid by public.bot_award_week, which refuses a second payment for the same week
+# and place, so a restart or an overlapping run can never pay twice.
+def week_window(now=None):
+    """(start, end, key) of the last contest week that finished, in Cairo time."""
+    now = now or local_now()
+    try:
+        weekday = int(store.setting("contest_weekday", 4) or 4) % 7
+    except Exception:
+        weekday = 4
+    end = now.replace(hour=23, minute=59, second=0, microsecond=0)
+    end = end - datetime.timedelta(days=(end.weekday() - weekday) % 7)
+    if end > now:
+        end -= datetime.timedelta(days=7)
+    start = end - datetime.timedelta(days=7)
+    return start, end, "W%s" % start.date().isoformat()
+
+
+def contest_sweep():
+    """Pay the weekly bonus once, then stay quiet until the next week ends."""
+    try:
+        if int(store.setting("contest_enabled", 0) or 0) != 1:
+            return 0
+    except Exception:
+        return 0
+    start, end, week = week_window()
+    marker = "contest_done:" + week
+    try:
+        if store.kv_get(marker):
+            return 0
+    except Exception:
+        pass
+    try:
+        top = store.week_earners(start, end, limit=3)
+    except Exception as exc:
+        log.warning("weekly earners failed (%s), ranking by total points instead", exc)
+        try:
+            top = store.top_members(limit=3)
+        except Exception as exc2:
+            log.warning("contest leaderboard unavailable: %s", exc2)
+            return 0
+    try:
+        bonuses = [int(store.setting("contest_bonus_%s" % place, default) or 0)
+                   for place, default in ((1, 200), (2, 100), (3, 50))]
+    except Exception:
+        bonuses = [200, 100, 50]
+    paid = 0
+    for place, row in enumerate(top or [], start=1):
+        amount = bonuses[place - 1] if place <= len(bonuses) else 0
+        user_id = (row or {}).get("user_id")
+        if not user_id or amount <= 0:
+            continue
+        try:
+            if not store.award_week(week, place, user_id, amount):
+                continue
+        except Exception as exc:
+            log.warning("contest award %s place %s failed: %s", week, place, exc)
+            continue
+        paid += 1
+        notify(user_id, tr("🏆 <b>مبروك!</b>\n\nانت من أعلى 3 في نقاط الأسبوع (%s).\n"
+                           "المركز %s: +%s نقطة اتضافت لرصيدك.\n\nشكرًا لمشاركتك في إحالاتي 🤝")
+               % (week, place, amount))
+    try:
+        store.kv_set(marker, {"week": week, "paid": paid, "at": local_now().isoformat()})
+    except Exception as exc:
+        log.warning("contest marker write failed: %s", exc)
+    log.info("weekly contest %s: %s bonus(es) paid", week, paid)
+    if paid:
+        try:
+            admin = store.admin_telegram_id()
+        except Exception:
+            admin = None
+        tg = admin.get("telegram_id") if isinstance(admin, dict) else admin
+        if tg:
+            send(tg, tr("🏆 مسابقة الأسبوع %s خلصت: %s فايز خدوا البونص.") % (week, paid))
+    return paid
+
+
+# ------------------------------------------------------------ group protection
+# Anti-link and the welcome message, per group and off until a group admin turns
+# it on with /protect on or /welcome on. A group with no settings row keeps the
+# old behaviour: the bot stays silent there.
+GROUP_SETTINGS = {"cache": {}, "loaded": {}}
+ADMIN_CACHE = {}
+LINK_RE = re.compile(r"(https?://|www\.|t\.me/|telegram\.me/|joinchat/|chat\.whatsapp\.com/|discord\.gg/)",
+                     re.IGNORECASE)
+
+
+def group_settings(chat_id, force=False):
+    now = time.time()
+    cached = GROUP_SETTINGS["cache"].get(chat_id)
+    if cached is not None and not force and now - GROUP_SETTINGS["loaded"].get(chat_id, 0) < 60:
+        return cached
+    try:
+        row = store.group_settings(chat_id)
+    except Exception as exc:
+        log.warning("group settings read failed for %s: %s", chat_id, exc)
+        return cached
+    GROUP_SETTINGS["cache"][chat_id] = row
+    GROUP_SETTINGS["loaded"][chat_id] = now
+    return row
+
+
+def save_group_settings(chat_id, title=None, **fields):
+    try:
+        row = store.set_group_settings(chat_id, title=title, **fields)
+    except Exception as exc:
+        log.warning("group settings write failed for %s: %s", chat_id, exc)
+        return None
+    GROUP_SETTINGS["cache"][chat_id] = row
+    GROUP_SETTINGS["loaded"][chat_id] = time.time()
+    return row
+
+
+def is_chat_admin(chat_id, user_id):
+    key = (chat_id, user_id)
+    now = time.time()
+    cached = ADMIN_CACHE.get(key)
+    if cached and now - cached[1] < 300:
+        return cached[0]
+    member = call("getChatMember", chat_id=chat_id, user_id=user_id)
+    ok = (member or {}).get("status") in ("creator", "administrator")
+    ADMIN_CACHE[key] = (ok, now)
+    return ok
+
+
+def mention(user):
+    name = html.escape((user or {}).get("first_name") or (user or {}).get("username") or tr("عضو"))
+    return '<a href="tg://user?id=%s">%s</a>' % ((user or {}).get("id"), name)
+
+
+def group_toggle(chat_id, field, message, tg_user, text):
+    """/protect on|off and /welcome on|off, admins only."""
+    label = tr("منع الروابط") if field == "antilink" else tr("الترحيب")
+    arg = (text.split(None, 1)[1].strip().lower() if len(text.split()) > 1 else "")
+    if arg in ("on", "1", "تشغيل", "شغل"):
+        save_group_settings(chat_id, title=(message.get("chat") or {}).get("title"), **{field: True})
+        send(chat_id, tr("✅ %s: شغال") % label)
+        return True
+    if arg in ("off", "0", "ايقاف", "إيقاف", "وقف"):
+        save_group_settings(chat_id, **{field: False})
+        send(chat_id, tr("⏸️ %s: مقفول") % label)
+        return True
+    current = group_settings(chat_id, force=True) or {}
+    state = tr("شغال") if current.get(field) else tr("مقفول")
+    send(chat_id, tr("ℹ️ %s دلوقتي: <b>%s</b>\n\nللتشغيل: <code>%s on</code>\nللإيقاف: <code>%s off</code>")
+         % (label, state, text.split()[0], text.split()[0]))
+    return True
+
+
+def handle_group_message(message, chat_id, tg_user, text):
+    """Group protection. Returns True when the message was ours to handle."""
+    if (tg_user or {}).get("is_bot"):
+        return False
+    low = (text or "").strip().lower()
+    settings = group_settings(chat_id)
+
+    for command, field in (("/protect", "antilink"), ("/welcome", "welcome")):
+        if low == command or low.startswith(command + " ") or low.startswith(command + "@"):
+            if not is_chat_admin(chat_id, tg_user.get("id")):
+                send(chat_id, tr("الأمر ده لأدمن الجروب بس."))
+                return True
+            return group_toggle(chat_id, field, message, tg_user, low)
+
+    new_members = [m for m in (message.get("new_chat_members") or []) if not (m or {}).get("is_bot")]
+    if new_members:
+        if (settings or {}).get("welcome"):
+            title = html.escape((message.get("chat") or {}).get("title") or "")
+            for member in new_members:
+                template = (settings or {}).get("welcome_text") or tr(
+                    "أهلاً بيك {name} في {group} 👋\nاقرا القواعد الأول وبعدها ابعت أول رسالة.")
+                body = template.replace("{name}", mention(member)).replace("{group}", title)
+                send(chat_id, body)
+        return True
+
+    if (settings or {}).get("antilink") and text:
+        spam = bool(LINK_RE.search(text)) or bool(message.get("forward_from_chat"))
+        if spam:
+            if is_chat_admin(chat_id, tg_user.get("id")):
+                return True
+            removed = call("deleteMessage", chat_id=chat_id, message_id=message.get("message_id"))
+            if not removed:
+                warn_owner_once("group-delete-%s" % chat_id,
+                                tr("⚠️ مش قادر أمسح رسالة في جروب <code>%s</code>.\n"
+                                   "خلّي @EhalatyaiBot أدمن وعنده صلاحية حذف الرسايل.") % chat_id)
+                return True
+            send(chat_id, tr("🚫 ممنوع اللينكات هنا، %s.") % mention(tg_user))
+            return True
+    return False
+
+
 # ---------------------------------------------------------------- dispatch
 def on_callback(cb):
     cb_id = cb["id"]
@@ -1703,6 +2381,26 @@ def on_callback(cb):
     if data == "menu":
         answer_cb(cb_id)
         show_menu(chat_id, tg_user, message_id)
+        return
+    if data == "tools":
+        answer_cb(cb_id)
+        show_tools(chat_id, message_id, tg_user)
+        return
+    if head == "tool":
+        answer_cb(cb_id)
+        tool_screen(chat_id, message_id, parts[1] if len(parts) > 1 else "", tg_user)
+        return
+    if data == "remind":
+        answer_cb(cb_id)
+        start_reminder(chat_id, message_id, tg_user)
+        return
+    if data == "reminders":
+        answer_cb(cb_id)
+        show_reminders(chat_id, message_id, tg_user)
+        return
+    if head == "rdel":
+        answer_cb(cb_id, tr("اتمسح."))
+        delete_reminder(chat_id, message_id, parts[1] if len(parts) > 1 else "", tg_user)
         return
     if head == "list":
         answer_cb(cb_id)
@@ -1854,6 +2552,12 @@ def on_message(message):
         return
     load_lang(tg_user)
     if is_group(message):
+        # Group protection first (anti-link, welcome, /protect and /welcome).
+        try:
+            if handle_group_message(message, chat_id, tg_user, text):
+                return
+        except Exception:
+            log.exception("group protection failed in %s", chat_id)
         # Silence in groups: only a command for us or a mention gets one short reply.
         if command_for_bot(text) or mentions_bot(message, text):
             log.info("group message in %s from %s -> one short reply", chat_id, tg_user.get("id"))

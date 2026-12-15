@@ -1,0 +1,374 @@
+"""Offline tests for the free extras: daily tools, personal reminders, the weekly
+points contest and group protection. No Telegram, no network, no database.
+
+Run: python3 test_extras.py
+"""
+import datetime
+
+import bot
+
+OUT = []
+CHECKS = []
+SETTINGS = {"gate_enabled": 1, "contest_enabled": 1, "contest_bonus_1": 200,
+            "contest_bonus_2": 100, "contest_bonus_3": 50, "contest_weekday": 4,
+            "reminders_enabled": 1}
+KV = {}
+REMINDERS = []
+AWARDED = {}
+GROUPS = {}
+PEOPLE = {"u1": 555001, "u2": 555002, "u3": 555003}
+
+
+class FakeStore:
+    """Only what the new features touch."""
+
+    def __init__(self):
+        self.rate_fetches = 0
+        self.ayah_fetches = 0
+        self.deleted = []
+
+    # settings / people
+    def limits(self):
+        return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 1000,
+                "max_listings": 5, "promo_reward": 50, "referral_cap": 0, "min_reward": 10}
+
+    def setting(self, key, default=None):
+        return SETTINGS.get(key, default)
+
+    def setting_text(self, key, default=None):
+        return default
+
+    def admin_telegram_id(self):
+        return {"telegram_id": 555002}
+
+    def ensure_user(self, tg_id, username=None, first_name=None):
+        uid = {555001: "u1", 555002: "u2", 555003: "u3"}.get(tg_id, "u1")
+        return {"id": uid, "display_name": first_name or "عضو", "points": 100,
+                "invite_code": "FBA7FC77", "is_banned": False, "language": "ar"}
+
+    def profile(self, user_id):
+        return {"id": user_id, "display_name": "عضو", "points": 100, "language": "ar"}
+
+    def linked_profile(self, tg_id):
+        return None
+
+    def telegram_id_for(self, user_id):
+        return PEOPLE.get(user_id)
+
+    # key/value
+    def kv_get(self, key):
+        return KV.get(key)
+
+    def kv_set(self, key, value):
+        KV[key] = value
+        return True
+
+    # reminders
+    def add_reminder(self, tg_id, text, due_at):
+        row = {"id": len(REMINDERS) + 1, "telegram_id": tg_id, "text": text, "due_at": due_at}
+        REMINDERS.append(row)
+        return row
+
+    def due_reminders(self, limit=50):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        out = []
+        for row in REMINDERS:
+            due = row["due_at"]
+            due = due.astimezone(datetime.timezone.utc) if due.tzinfo else due
+            if not row.get("sent_at") and due <= now:
+                out.append(row)
+        return out[:limit]
+
+    def mark_reminder_sent(self, reminder_id):
+        for row in REMINDERS:
+            if row["id"] == reminder_id:
+                row["sent_at"] = datetime.datetime.now(datetime.timezone.utc)
+        return True
+
+    def my_reminders(self, tg_id, limit=10):
+        return [r for r in REMINDERS if r["telegram_id"] == tg_id and not r.get("sent_at")][:limit]
+
+    def delete_reminder(self, reminder_id, tg_id):
+        global REMINDERS
+        REMINDERS = [r for r in REMINDERS if not (r["id"] == reminder_id and r["telegram_id"] == tg_id)]
+        return True
+
+    # contest
+    def week_earners(self, start, end, limit=3):
+        return [{"user_id": "u1", "earned": 900}, {"user_id": "u2", "earned": 500},
+                {"user_id": "u3", "earned": 300}][:limit]
+
+    def top_members(self, limit=3):
+        return [{"user_id": "u1", "earned": 100}][:limit]
+
+    def award_week(self, week, place, user_id, amount):
+        key = (week, place)
+        if key in AWARDED:
+            return False
+        AWARDED[key] = {"user_id": user_id, "amount": amount}
+        return True
+
+    # groups
+    def group_settings(self, chat_id):
+        return GROUPS.get(chat_id)
+
+    def set_group_settings(self, chat_id, title=None, **fields):
+        row = GROUPS.setdefault(chat_id, {"chat_id": chat_id, "title": title,
+                                          "antilink": False, "welcome": False, "welcome_text": None})
+        if title:
+            row["title"] = title
+        for key, value in fields.items():
+            if key in ("antilink", "welcome", "welcome_text"):
+                row[key] = value
+        return row
+
+
+STORE = FakeStore()
+bot.store = STORE
+bot.limits = STORE.limits()
+
+ADMINS = {555002}
+DELETED = []
+
+
+def fake_call(method, **payload):
+    if method == "getChatMember":
+        user = payload.get("user_id")
+        return {"status": "administrator" if user in ADMINS else "member"}
+    if method == "deleteMessage":
+        DELETED.append(payload.get("message_id"))
+        return True
+    OUT.append((method, payload.get("text") or payload.get("caption") or ""))
+    return {"message_id": 1}
+
+
+bot.call = fake_call
+bot.send_photo = lambda chat_id, file_id, caption, keyboard=None: fake_call("sendPhoto", text=caption)
+
+
+def fetch_ayah(ref):
+    STORE.ayah_fetches += 1
+    return {"day": bot.today_key(), "text": "فَإِنَّ مَعَ ٱلۡعُسۡرِ یُسۡرًا",
+            "surah": "الشرح", "number": 5, "ref": ref}
+
+
+def fetch_usd_egp():
+    STORE.rate_fetches += 1
+    return {"rate": 47.85, "updated": "Tue, 15 Dec 2026 00:02:31 +0000"}
+
+
+bot.fetch_ayah = fetch_ayah
+bot.fetch_usd_egp = fetch_usd_egp
+
+MEMBER = {"id": 555001, "username": "tester", "first_name": "محمد"}
+OWNER = {"id": 555002, "username": "owner", "first_name": "صاحب الإعلان"}
+
+
+def check(name, ok, detail=""):
+    CHECKS.append((name, bool(ok)))
+    print(("PASS  " if ok else "FAIL  ") + name + (("  -- " + str(detail)) if detail and not ok else ""))
+
+
+def texts(since=0):
+    return [t for m, t in OUT[since:] if m in ("sendMessage", "sendPhoto", "editMessageText")]
+
+
+def cb(data, user, message_id=7):
+    return bot.on_callback({"id": "cb", "data": data, "from": user,
+                            "message": {"chat": {"id": user["id"]}, "message_id": message_id}})
+
+
+def msg(text, user, chat_id=None, extra=None):
+    kind = "supergroup" if chat_id and str(chat_id).startswith("-") else "private"
+    payload = {"chat": {"id": chat_id or user["id"], "type": kind}, "from": user,
+               "text": text, "message_id": 99}
+    if extra:
+        payload.update(extra)
+    return bot.on_message(payload)
+
+
+# ---------------------------------------------------------------- daily tools
+mark = len(OUT)
+cb("tools", MEMBER)
+body = "\n".join(texts(mark))
+check("1a tools screen opens", "أدوات يومية" in body, body[:200])
+check("1b tools screen lists all four tools",
+      all(word in body for word in ("آية اليوم", "سعر الدولار", "QR code", "حاسبة")), body[:300])
+
+mark = len(OUT)
+cb("tool:ayah", MEMBER)
+body = "\n".join(texts(mark))
+check("2a verse of the day is shown", "آية اليوم" in body and "الشرح" in body, body[:200])
+mark = len(OUT)
+cb("tool:ayah", MEMBER)
+check("2b the verse is fetched once a day", STORE.ayah_fetches == 1, STORE.ayah_fetches)
+
+mark = len(OUT)
+cb("tool:rate", MEMBER)
+body = "\n".join(texts(mark))
+check("3a dollar rate is shown", "47.85" in body and "open.er-api.com" in body, body[:200])
+cb("tool:rate", MEMBER)
+check("3b the rate is fetched once a day", STORE.rate_fetches == 1, STORE.rate_fetches)
+check("3c the rate is cached in the database", KV.get("usd_egp", {}).get("rate") == 47.85, KV.get("usd_egp"))
+
+mark = len(OUT)
+cb("tool:qr", MEMBER)
+check("4a QR asks for the text", "ابعت اللينك أو النص" in "\n".join(texts(mark)))
+mark = len(OUT)
+msg("https://t.me/Easycash26", MEMBER)
+photos = [t for m, t in OUT[mark:] if m == "sendPhoto"]
+check("4b QR sends an image", bool(photos), OUT[mark:])
+check("4c QR image url is built by the free renderer",
+      "api.qrserver.com" in bot.qr_image_url("x") and "Easycash26" in bot.qr_image_url("https://t.me/Easycash26"))
+
+mark = len(OUT)
+cb("tool:calc", MEMBER)
+msg("1250 * 12", MEMBER)
+body = "\n".join(texts(mark))
+check("5a calculator multiplies", "15000" in body, body[:200])
+msg("(90 + 10) / 4", MEMBER)
+check("5b calculator handles brackets", "25" in "\n".join(texts(mark)), texts(mark)[-1])
+mark = len(OUT)
+msg("__import__('os').system('ls')", MEMBER)
+body = "\n".join(texts(mark))
+check("5c calculator refuses code", "الحاسبة بتفهم" in body or "مش فاهم" in body, body[:200])
+try:
+    bot.safe_calc("2 ** 5000")
+    check("5d calculator refuses huge powers", False)
+except ValueError:
+    check("5d calculator refuses huge powers", True)
+
+# ------------------------------------------------------------------ reminders
+NOW = datetime.datetime(2026, 12, 15, 15, 0, tzinfo=bot.CAIRO)  # Tuesday 3pm in Cairo
+
+due, what = bot.parse_reminder("فكرني بكرة الساعة 5 أدفع الفاتورة", NOW)
+check("6a tomorrow at 5 pm", due == datetime.datetime(2026, 12, 16, 17, 0, tzinfo=bot.CAIRO), due)
+check("6b the reminder text is kept", what == "أدفع الفاتورة", what)
+
+due, what = bot.parse_reminder("فكرني بعد 30 دقيقة اشرب مية", NOW)
+check("6c in 30 minutes", due == NOW + datetime.timedelta(minutes=30), due)
+check("6d text after a duration", what == "اشرب مية", what)
+
+due, what = bot.parse_reminder("فكرني بعد ساعتين أكلم أحمد", NOW)
+check("6e in two hours", due == NOW + datetime.timedelta(hours=2), due)
+
+due, what = bot.parse_reminder("فكرني الساعة 5:30 مساءً اجتماع", NOW)
+check("6f today 17:30 when it is still coming", due == datetime.datetime(2026, 12, 15, 17, 30, tzinfo=bot.CAIRO), due)
+
+due, what = bot.parse_reminder("فكرني الساعة 9 الصبح مشوار", NOW)
+check("6g a morning time stays in the morning", due.hour == 9 and due.date() == NOW.date() + datetime.timedelta(days=1), due)
+
+due, what = bot.parse_reminder("فكرني النهاردة الساعة 5 مساءً", datetime.datetime(2026, 12, 15, 18, 0, tzinfo=bot.CAIRO))
+check("6h a passed time today rolls to tomorrow", due.date() == datetime.date(2026, 12, 16), due)
+
+due, what = bot.parse_reminder("فكرني بحاجة", NOW)
+check("6i no time means no reminder", due is None, due)
+
+mark = len(OUT)
+msg("فكرني بكرة الساعة 5 أدفع الفاتورة", MEMBER)
+body = "\n".join(texts(mark))
+check("7a a reminder is saved and confirmed", len(REMINDERS) == 1 and "هفكرك" in body, body[:200])
+check("7b the confirmation shows the time", "17:00" in body, body[:200])
+
+mark = len(OUT)
+cb("reminders", MEMBER)
+body = "\n".join(texts(mark))
+check("7c my reminders lists it", "أدفع الفاتورة" in body, body[:300])
+
+# make it due and let the sweep send it
+REMINDERS[0]["due_at"] = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=1)
+mark = len(OUT)
+sent = bot.reminder_sweep()
+body = "\n".join(texts(mark))
+check("8a a due reminder is sent", sent == 1 and "أدفع الفاتورة" in body, (sent, body[:200]))
+check("8b it is not sent twice", bot.reminder_sweep() == 0)
+
+mark = len(OUT)
+cb("reminders", MEMBER)
+cb("rdel:1", MEMBER)
+check("9a a reminder can be deleted", REMINDERS == [], REMINDERS)
+
+# ------------------------------------------------------------- weekly contest
+start, end, week = bot.week_window(NOW)
+check("10a the contest week ends on Friday", end.weekday() == 4, end)
+check("10b the week that just finished is the last one", end <= NOW < end + datetime.timedelta(days=7), (start, end))
+check("10c the week key is stable", week == "W%s" % start.date().isoformat(), week)
+
+mark = len(OUT)
+paid = bot.contest_sweep()
+body = "\n".join(texts(mark))
+check("11a three bonuses are paid", paid == 3, paid)
+check("11b the winners are told", "مبروك" in body, body[:300])
+check("11c the first place gets the biggest bonus", AWARDED.get((week, 1), {}).get("amount") == 200, AWARDED)
+check("11d the same week is never paid twice", bot.contest_sweep() == 0)
+check("11e the marker is stored", KV.get("contest_done:" + week) is not None, KV.get("contest_done:" + week))
+
+AWARDED.clear()
+KV.pop("contest_done:" + week, None)
+SETTINGS["contest_enabled"] = 0
+check("11f the contest can be turned off", bot.contest_sweep() == 0)
+SETTINGS["contest_enabled"] = 1
+
+# ------------------------------------------------------------ group protection
+GROUP = -1003937571296
+mark = len(OUT)
+msg("/protect on", MEMBER, chat_id=GROUP)
+check("12a a member cannot turn protection on", "لأدمن الجروب بس" in "\n".join(texts(mark)),
+      texts(mark)[:2])
+msg("/protect on", OWNER, chat_id=GROUP)
+check("12b an admin can turn anti-link on", (GROUPS.get(GROUP) or {}).get("antilink") is True, GROUPS.get(GROUP))
+
+DELETED.clear()
+mark = len(OUT)
+msg("اشتركوا في القناة https://t.me/spamchannel", MEMBER, chat_id=GROUP)
+check("13a a link from a member is deleted", DELETED == [99], DELETED)
+check("13b the member is warned", "ممنوع اللينكات" in "\n".join(texts(mark)), texts(mark))
+
+DELETED.clear()
+msg("اللينك https://t.me/ourchannel", OWNER, chat_id=GROUP)
+check("13c an admin can post links", DELETED == [], DELETED)
+
+DELETED.clear()
+msg("كلام عادي من غير لينك", MEMBER, chat_id=GROUP)
+check("13d normal chat is left alone", DELETED == [] and texts(mark)[-1] == texts(mark)[-1], DELETED)
+
+DELETED.clear()
+msg("check this", MEMBER, chat_id=GROUP, extra={"forward_from_chat": {"id": -1001, "title": "spam"}})
+check("13e a forwarded channel post is removed", DELETED == [99], DELETED)
+
+msg("/welcome on", OWNER, chat_id=GROUP)
+check("14a an admin can turn the welcome on", (GROUPS.get(GROUP) or {}).get("welcome") is True, GROUPS.get(GROUP))
+mark = len(OUT)
+msg("", MEMBER, chat_id=GROUP, extra={"new_chat_members": [{"id": 555009, "first_name": "سارة"}]})
+body = "\n".join(texts(mark))
+check("14b a new member is welcomed by name", "سارة" in body and "أهلاً بيك" in body, body[:300])
+
+msg("/protect off", OWNER, chat_id=GROUP)
+DELETED.clear()
+msg("https://t.me/anything", MEMBER, chat_id=GROUP)
+check("15a turning anti-link off stops the deletion", DELETED == [] and GROUPS[GROUP]["antilink"] is False, DELETED)
+
+# a group with no settings row keeps the old silence
+mark = len(OUT)
+msg("https://t.me/whatever", MEMBER, chat_id=-1009999)
+check("15b an unconfigured group is left alone", texts(mark) == [], texts(mark))
+
+# ------------------------------------------------------------- the three languages
+import ast
+from tr_en import EN
+from tr_ru import RU
+
+tree = ast.parse(open("bot.py", encoding="utf-8").read())
+keys = {node.args[0].value for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr"
+        and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)}
+missing_en = sorted(k for k in keys if k not in EN)
+missing_ru = sorted(k for k in keys if k not in RU)
+check("16a every text has an English translation", not missing_en, missing_en[:5])
+check("16b every text has a Russian translation", not missing_ru, missing_ru[:5])
+
+failed = [name for name, ok in CHECKS if not ok]
+print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
+if failed:
+    print("failed:", failed)
+    raise SystemExit(1)

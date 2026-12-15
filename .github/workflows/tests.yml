@@ -1,0 +1,30 @@
+name: tests
+
+# The offline suites: no Telegram, no database, no network.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: flows
+        run: python3 test_flows.py
+      - name: qa flows
+        run: python3 qa_flows.py
+      - name: free extras
+        run: python3 test_extras.py
+      - name: three languages
+        run: python3 i18n_flows.py

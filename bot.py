@@ -2194,6 +2194,8 @@ def contest_sweep():
             pass
         log.info("weekly contest %s: ended before the contest started, nothing paid", week)
         return 0
+    if started_at and start < started_at:
+        start = started_at  # the first week counts only from the day the contest started
     try:
         top = store.week_earners(start, end, limit=3)
     except Exception as exc:

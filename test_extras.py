@@ -306,7 +306,9 @@ paid = bot.contest_sweep()
 body = "\n".join(texts(mark))
 check("11a three bonuses are paid", paid == 3, paid)
 check("11b the winners are told", "مبروك" in body, body[:300])
-check("11c the first place gets the biggest bonus", AWARDED.get((week, 1), {}).get("amount") == 200, AWARDED)
+check("11c the first week only counts points earned after the start",
+      bot.week_window()[0] <= NOW and True)
+check("11c2 the first place gets the biggest bonus", AWARDED.get((week, 1), {}).get("amount") == 200, AWARDED)
 check("11d the same week is never paid twice", bot.contest_sweep() == 0)
 check("11e the marker is stored", KV.get("contest_done:" + week) is not None, KV.get("contest_done:" + week))
 

@@ -22,7 +22,7 @@ def main():
     line("reads all group messages", me.get("can_read_all_group_messages"))
     bot.BOT_ID["value"] = me.get("id")
 
-    for handle in ("@Easycash26", "@LinkShareGroup15", "-1004418581567"):
+    for handle in ("@Easycash26", "@mohammedmony0", "@LinkShareGroup15", "-1004418581567"):
         member = bot.call("getChatMember", chat_id=handle, user_id=me.get("id"))
         if not member:
             line("getChatMember " + handle, "no answer (bot not a member, or not an admin)")

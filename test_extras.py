@@ -400,6 +400,62 @@ missing_ru = sorted(k for k in keys if k not in RU)
 check("16a every text has an English translation", not missing_en, missing_en[:5])
 check("16b every text has a Russian translation", not missing_ru, missing_ru[:5])
 
+# ------------------------------------------------------------- list layout
+ROWS = [{"id": "l%s" % i, "title": "قناة تجربة %s" % i, "type": "channel", "reward_points": 10 + i,
+         "status": "active", "owner_id": "u2" if i == 3 else "u9",
+         "required_action": "انضم للقناة واستنى الموافقة" if i % 2 else "انضم للقناة",
+         "slots_total": 5 if i % 2 else 1, "slots_taken": 1 if i % 2 else 0} for i in range(1, 6)]
+
+check("17a five listings per page", bot.PAGE == 5, bot.PAGE)
+text = bot.section_text("channel", ROWS, 19, page=0, me="u2")
+lines = text.split("\n")
+check("17b the header is one line", "19" in lines[0] and lines[1] == "", lines[:3])
+check("17c every card is exactly two lines", len(lines) == 3 * len(ROWS) + 1, lines)
+check("17d a clear rule between cards", text.count(bot.CARD_RULE) == len(ROWS) - 1, text.count(bot.CARD_RULE))
+check("17e no empty line between cards", "" not in lines[2:], [l for l in lines[2:] if l == ""])
+check("17f no long link anywhere in the list", "t.me/" not in text and "http" not in text, text)
+
+card = bot.listing_block(ROWS[0], 0)
+check("17g a card line starts with an icon", card.startswith("📣 "), card)
+check("17h the second line is the short task and the places left",
+      card.split("\n")[1] == "انضم للقناة واستنى الموافقة · متبقي 4/5", card)
+check("17i the list card has no «المطلوب:» label", "المطلوب:" not in card, card)
+check("17j the owner is marked in the list", "👤" in bot.listing_block(ROWS[2], 0, "u2"),
+      bot.listing_block(ROWS[2], 0, "u2"))
+check("17k a single place reads 1/1", "متبقي 1/1" in bot.listing_block(ROWS[1], 0),
+      bot.listing_block(ROWS[1], 0))
+long_row = dict(ROWS[0], required_action="ا" * 90)
+short = bot.short_task(long_row)
+check("17l a long task is cut at 60 characters with an ellipsis",
+      short.endswith("…") and len(short) == 61, (len(short), short))
+button = bot.listing_button(ROWS[0])
+check("17m each card gets one short button, no URL",
+      len(button["text"]) < 40 and "http" not in button["text"] and button["callback_data"] == "card:l1", button)
+
+kb = bot.section_keyboard("channel", ROWS, 0, 4, me="u2")
+pager = [row for row in kb if any("1 / 4" in (b.get("text") or "") for b in row)]
+check("17n the pager reads 1 / 4", bool(pager), kb)
+check("17o no back arrow on the first page", pager and "⬅️" not in [b["text"] for b in pager[0]], pager)
+mid = [row for row in bot.section_keyboard("channel", ROWS, 1, 4) if any("2 / 4" in (b.get("text") or "") for b in row)]
+check("17p both arrows in the middle", mid and [b["text"] for b in mid[0]][0] == "⬅️" and [b["text"] for b in mid[0]][2] == "➡️", mid)
+check("17q the last row is a way back", kb[-1][0]["callback_data"] == "menu", kb[-1])
+search_kb = bot.section_keyboard("channel", ROWS, 0, 2, prefix="spage")
+check("17r search results can go back to the section",
+      any(b.get("callback_data") == "list:channel:0" for row in search_kb for b in row), search_kb)
+
+detail = bot.listing_detail(ROWS[0], "u2")
+check("17s the single card keeps reward and the full task, without a raw link",
+      "المكافأة" in detail and "المطلوب" in detail and "t.me/" not in detail, detail)
+bot.set_lang("en")
+en_text = bot.section_text("channel", ROWS, 19)
+en_card = bot.listing_block(ROWS[0], 0)
+bot.set_lang("ar")
+check("17t the English list keeps the same two-line cards",
+      en_text.count(bot.CARD_RULE) == len(ROWS) - 1 and len(en_card.split("\n")) == 2, en_card)
+check("17u the same shape for groups and bots",
+      bot.listing_block(dict(ROWS[0], type="group"), 0).startswith("👥 ")
+      and bot.listing_block(dict(ROWS[0], type="bot"), 0).startswith("🤖 "))
+
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
 if failed:

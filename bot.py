@@ -447,12 +447,14 @@ def back_row():
 
 
 def pager(kind, page, pages, prefix="list"):
+    """⬅️ 1 / 3 ➡️ — the arrows only appear when they lead somewhere."""
     row = []
     if page > 0:
-        row.append({"text": tr("⬅️ السابق"), "callback_data": "%s:%s:%s" % (prefix, kind, page - 1)})
-    row.append({"text": tr("صفحة %s من %s") % (page + 1, pages), "callback_data": "noop"})
+        row.append({"text": "⬅️", "callback_data": "%s:%s:%s" % (prefix, kind, page - 1)})
+    # LRM keeps «1 / 4» reading left to right inside an Arabic message
+    row.append({"text": "\u200e%s / %s" % (page + 1, pages), "callback_data": "noop"})
     if page + 1 < pages:
-        row.append({"text": tr("التالي ➡️"), "callback_data": "%s:%s:%s" % (prefix, kind, page + 1)})
+        row.append({"text": "➡️", "callback_data": "%s:%s:%s" % (prefix, kind, page + 1)})
     return row
 
 
@@ -478,47 +480,94 @@ def slots_left(row):
     return max(0, total - taken), total
 
 
-def listing_block(row, index, me=None):
-    mine = tr(" 👤 <b>(إعلانك)</b>") if me and row.get("owner_id") == me else ""
+STATUS_ICON = {"active": "🟢", "paused": "⏸️", "completed": "✅"}
+CARD_RULE = "─────"
+TASK_LIMIT = 60
+
+
+def cut_text(text, limit):
+    """One line, cut at a word boundary when there is one, with «…» at the end."""
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    if " " in head[limit // 2:]:
+        head = head[:head.rfind(" ")]
+    return head.rstrip(" ،,") + "…"
+
+
+def short_task(row, limit=TASK_LIMIT):
+    """The required action on one line, cut at ~60 characters with «…»."""
+    return cut_text(row.get("required_action"), limit)
+
+
+def status_line(row):
+    """«🟢 شغال · متبقي 3/5» — the one status line a single card shows."""
     left, total = slots_left(row)
-    slots_line = (tr("\n👥 متبقي <b>%s</b> من <b>%s</b>") % (left, total)) if total > 1 else ""
-    return (
-        tr("%s <b>%s</b>%s · %s نقطة\n"
-        "<i>%s</i>\n"
-        "المطلوب: %s\n"
-        "اللينك: https://t.me/%s%s")
-        % (TYPE_ICON.get(row.get("type"), "•"), html.escape(row.get("title") or ""),
-           mine, row.get("reward_points", 0), TYPE_LABEL.get(row.get("type"), ""),
-           html.escape(row.get("required_action") or ""), ref_short(row.get("telegram_ref")),
-           slots_line)
-    )
+    return "%s %s · %s" % (STATUS_ICON.get(row.get("status"), "•"),
+                           STATUS_LABEL.get(row.get("status"), row.get("status") or ""),
+                           tr("متبقي %s/%s") % (left, total))
+
+
+def listing_block(row, index, me=None):
+    """Two lines per listing in a list: name with reward, then the task and places left."""
+    mine = tr(" 👤") if me and row.get("owner_id") == me else ""
+    left, total = slots_left(row)
+    parts = []
+    task = short_task(row)
+    if task:
+        parts.append(html.escape(task))
+    parts.append(tr("متبقي %s/%s") % (left, total))
+    return (tr("%s <b>%s</b>%s · %s نقطة\n%s")
+            % (TYPE_ICON.get(row.get("type"), "•"), html.escape(row.get("title") or ""),
+               mine, row.get("reward_points", 0), " · ".join(parts)))
+
+
+def listing_button(row, me=None):
+    """The inline button under a list card: no long URL, just «افتح: …»."""
+    icon = "👤" if me and row.get("owner_id") == me else TYPE_ICON.get(row.get("type"), "•")
+    return {"text": tr("%s افتح: %s") % (icon, cut_text(row.get("title"), 22)),
+            "callback_data": "card:%s" % row["id"]}
+
+
+def listing_detail(row, me=None):
+    """The full block, only for the single-listing card."""
+    mine = tr(" 👤 <b>(إعلانك)</b>") if me and row.get("owner_id") == me else ""
+    return "\n".join([
+        tr("%s <b>%s</b>%s") % (TYPE_ICON.get(row.get("type"), "•"),
+                                html.escape(row.get("title") or ""), mine),
+        tr("💎 المكافأة: <b>%s</b> نقطة") % row.get("reward_points", 0),
+        tr("🎯 المطلوب: %s") % html.escape(row.get("required_action") or ""),
+        status_line(row),
+    ])
 
 
 def section_text(kind, rows, total, q=None, page=0, me=None):
     label = TYPE_LABEL.get(kind, "")
     if q:
-        head = tr("🔎 <b>نتايج البحث</b> في %s عن «%s»\nعدد النتايج: %s\n") % (label, html.escape(q), total)
+        head = tr("🔎 <b>نتايج البحث</b> عن «%s» · %s نتيجة") % (html.escape(q), total)
     else:
-        head = tr("%s <b>%s</b>\nعدد الإعلانات الشغالة: %s\n") % (TYPE_ICON.get(kind, "•"), label, total)
+        head = tr("%s <b>%s</b> · %s إعلان") % (TYPE_ICON.get(kind, "•"), label, total)
     if not rows:
         extra = tr("مفيش نتايج بالاسم ده. جرّب كلمة تانية.") if q else \
             tr("مفيش إعلانات في القسم ده لسه. تقدر تنشر إعلانك انت الأول 👇")
-        return head + "\n" + extra
-    body = "\n\n".join(listing_block(r, i, me) for i, r in enumerate(rows))
-    return head + "\n" + body + tr("\n\n👇 دوس على الإعلان اللي عايز تعمله.")
+        return head + "\n\n" + extra
+    cards = ("\n" + CARD_RULE + "\n").join(listing_block(r, i, me) for i, r in enumerate(rows))
+    return head + "\n\n" + cards
 
 
 def section_keyboard(kind, rows, page, pages, prefix="list", me=None):
     kb = []
     for row in rows:
-        mark = "👤 " if me and row.get("owner_id") == me else "✅ "
-        kb.append([{"text": tr("%s%s · %s نقطة") % (mark, (row.get("title") or "")[:28], row.get("reward_points", 0)),
-                    "callback_data": "card:%s" % row["id"]}])
+        kb.append([listing_button(row, me)])
     if pages > 1:
         kb.append(pager(kind, page, pages, prefix))
-    kb.append([{"text": tr("🔎 بحث في %s") % TYPE_LABEL.get(kind, ""), "callback_data": "sfind:%s" % kind}])
-    kb.append([{"text": tr("➕ انشر إعلان"), "callback_data": "new"},
-               {"text": tr("🏠 القائمة"), "callback_data": "menu"}])
+    kb.append([{"text": tr("🔎 بحث"), "callback_data": "sfind:%s" % kind},
+               {"text": tr("➕ انشر إعلان"), "callback_data": "new"}])
+    if prefix == "spage":
+        kb.append([{"text": tr("🔙 رجوع للقسم"), "callback_data": "list:%s:0" % kind}])
+    else:
+        kb.append(back_row())
     return kb
 
 
@@ -597,7 +646,7 @@ def show_card(chat_id, message_id, listing_id, tg_user):
         claimed = store.has_claim(profile["id"], listing_id)
     except StoreError:
         pass
-    text = listing_block(row, 0) + "\n\n"
+    text = listing_detail(row, profile["id"]) + "\n\n"
     if row.get("status") != "active":
         text += tr("⚠️ الإعلان ده %s دلوقتي.") % STATUS_LABEL.get(row.get("status"), row.get("status"))
     elif mine:

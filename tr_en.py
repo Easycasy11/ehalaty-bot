@@ -359,4 +359,21 @@ EN = {
 
     "⚠️ منع الروابط محتاج الأول إن البوت يقرا رسايل الجروب:\n@BotFather ← /setprivacy ← @EhalatyaiBot ← Disable.\n\nمن غير كده البوت مش بيشوف الرسايل العادية، فمش هيمسح حاجة. الأمر ده مش هيعمل حاجة دلوقتي.": "⚠️ Anti-link needs the bot to read group messages first:\n@BotFather ← /setprivacy ← @EhalatyaiBot ← Disable.\n\nWithout that the bot never sees ordinary messages, so it deletes nothing. This command does nothing right now.",
     "\n\n⚠️ منع الروابط مش هيعمل حاجة غير لما تقفل privacy mode من @BotFather (/setprivacy ← Disable).": "\n\n⚠️ Anti-link does nothing until privacy mode is turned off in @BotFather (/setprivacy ← Disable).",
+
+    " · 👥 متبقي %s من %s": " · 👥 %s of %s left",
+    " 👤": " 👤",
+    "%s %s · 💎 %s": "%s %s · 💎 %s",
+    "%s <b>%s</b> · %s إعلان": "%s <b>%s</b> · %s listings",
+    "%s <b>%s</b>%s": "%s <b>%s</b>%s",
+    "%s <b>%s</b>%s · 💎 %s نقطة\n%s": "%s <b>%s</b>%s · 💎 %s points\n%s",
+    "🎯 المطلوب: %s": "🎯 Task: %s",
+    "💎 المكافأة: <b>%s</b> نقطة": "💎 Reward: <b>%s</b> points",
+    "🔎 <b>نتايج البحث</b> عن «%s» · %s نتيجة": "🔎 <b>Search results</b> for «%s» · %s results",
+    "🔎 بحث": "🔎 Search",
+    "🔗 اللينك: https://t.me/%s": "🔗 Link: https://t.me/%s",
+
+    "متبقي %s/%s": "%s/%s left",
+    "%s افتح: %s": "%s Open: %s",
+
+    "%s <b>%s</b>%s · %s نقطة\n%s": "%s <b>%s</b>%s · %s points\n%s",
 }

@@ -129,9 +129,13 @@ bot.limits = STORE.limits()
 
 ADMINS = {555002}
 DELETED = []
+PRIVACY = {"reads": False}
 
 
 def fake_call(method, **payload):
+    if method == "getMe":
+        return {"id": 555000, "username": "EhalatyaiBot",
+                "can_read_all_group_messages": PRIVACY["reads"]}
     if method == "getChatMember":
         user = payload.get("user_id")
         return {"status": "administrator" if user in ADMINS else "member"}
@@ -324,8 +328,26 @@ mark = len(OUT)
 msg("/protect on", MEMBER, chat_id=GROUP)
 check("12a a member cannot turn protection on", "لأدمن الجروب بس" in "\n".join(texts(mark)),
       texts(mark)[:2])
+bot.PRIVACY["value"] = None
+mark = len(OUT)
 msg("/protect on", OWNER, chat_id=GROUP)
-check("12b an admin can turn anti-link on", (GROUPS.get(GROUP) or {}).get("antilink") is True, GROUPS.get(GROUP))
+body = "\n".join(texts(mark))
+check("12b with privacy mode on, /protect on refuses instead of claiming it works",
+      (GROUPS.get(GROUP) or {}).get("antilink") is not True and "setprivacy" in body and "شغال" not in body,
+      (GROUPS.get(GROUP), body[:200]))
+mark = len(OUT)
+msg("/protect", OWNER, chat_id=GROUP)
+body = "\n".join(texts(mark))
+check("12c the status line warns that anti-link does nothing without privacy mode",
+      "setprivacy" in body, body[:300])
+
+PRIVACY["reads"] = True
+bot.PRIVACY["value"] = None
+mark = len(OUT)
+msg("/protect on", OWNER, chat_id=GROUP)
+body = "\n".join(texts(mark))
+check("12d with privacy mode off an admin can turn anti-link on",
+      (GROUPS.get(GROUP) or {}).get("antilink") is True and "شغال" in body, (GROUPS.get(GROUP), body[:200]))
 
 DELETED.clear()
 mark = len(OUT)
@@ -371,6 +393,8 @@ tree = ast.parse(open("bot.py", encoding="utf-8").read())
 keys = {node.args[0].value for node in ast.walk(tree)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "tr"
         and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)}
+keys.add(bot.ANTILINK_NEEDS_PRIVACY)
+keys.add(bot.ANTILINK_OFF_NOTE)
 missing_en = sorted(k for k in keys if k not in EN)
 missing_ru = sorted(k for k in keys if k not in RU)
 check("16a every text has an English translation", not missing_en, missing_en[:5])

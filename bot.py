@@ -2253,6 +2253,13 @@ def contest_sweep():
 # it on with /protect on or /welcome on. A group with no settings row keeps the
 # old behaviour: the bot stays silent there.
 GROUP_SETTINGS = {"cache": {}, "loaded": {}}
+PRIVACY = {"value": None, "checked_at": 0.0}
+ANTILINK_NEEDS_PRIVACY = ("⚠️ منع الروابط محتاج الأول إن البوت يقرا رسايل الجروب:\n"
+                          "@BotFather ← /setprivacy ← @EhalatyaiBot ← Disable.\n\n"
+                          "من غير كده البوت مش بيشوف الرسايل العادية، فمش هيمسح حاجة. "
+                          "الأمر ده مش هيعمل حاجة دلوقتي.")
+ANTILINK_OFF_NOTE = ("\n\n⚠️ منع الروابط مش هيعمل حاجة غير لما تقفل privacy mode من "
+                     "@BotFather (/setprivacy ← Disable).")
 ADMIN_CACHE = {}
 LINK_RE = re.compile(r"(https?://|www\.|t\.me/|telegram\.me/|joinchat/|chat\.whatsapp\.com/|discord\.gg/)",
                      re.IGNORECASE)
@@ -2284,6 +2291,24 @@ def save_group_settings(chat_id, title=None, **fields):
     return row
 
 
+def reads_group_messages(force=False):
+    """True when Telegram lets the bot see ordinary group messages (privacy mode off).
+
+    With privacy mode on the bot only receives commands and mentions, so anti-link
+    cannot work. This is asked once every 30 minutes, never per message.
+    """
+    now = time.time()
+    if PRIVACY["value"] is not None and not force and now - PRIVACY["checked_at"] < 1800:
+        return PRIVACY["value"]
+    me = call("getMe") or {}
+    if "can_read_all_group_messages" in me:
+        PRIVACY["value"] = bool(me.get("can_read_all_group_messages"))
+        PRIVACY["checked_at"] = now
+    elif PRIVACY["value"] is None:
+        PRIVACY["value"] = False  # unknown: never claim the feature works
+    return PRIVACY["value"]
+
+
 def is_chat_admin(chat_id, user_id):
     key = (chat_id, user_id)
     now = time.time()
@@ -2306,6 +2331,10 @@ def group_toggle(chat_id, field, message, tg_user, text):
     label = tr("منع الروابط") if field == "antilink" else tr("الترحيب")
     arg = (text.split(None, 1)[1].strip().lower() if len(text.split()) > 1 else "")
     if arg in ("on", "1", "تشغيل", "شغل"):
+        if field == "antilink" and not reads_group_messages():
+            log.info("group %s: /protect on refused, privacy mode is on", chat_id)
+            send(chat_id, tr(ANTILINK_NEEDS_PRIVACY))
+            return True
         save_group_settings(chat_id, title=(message.get("chat") or {}).get("title"), **{field: True})
         send(chat_id, tr("✅ %s: شغال") % label)
         return True
@@ -2315,8 +2344,11 @@ def group_toggle(chat_id, field, message, tg_user, text):
         return True
     current = group_settings(chat_id, force=True) or {}
     state = tr("شغال") if current.get(field) else tr("مقفول")
-    send(chat_id, tr("ℹ️ %s دلوقتي: <b>%s</b>\n\nللتشغيل: <code>%s on</code>\nللإيقاف: <code>%s off</code>")
-         % (label, state, text.split()[0], text.split()[0]))
+    body = (tr("ℹ️ %s دلوقتي: <b>%s</b>\n\nللتشغيل: <code>%s on</code>\nللإيقاف: <code>%s off</code>")
+            % (label, state, text.split()[0], text.split()[0]))
+    if field == "antilink" and not reads_group_messages():
+        body += tr(ANTILINK_OFF_NOTE)
+    send(chat_id, body)
     return True
 
 

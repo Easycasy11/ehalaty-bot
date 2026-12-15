@@ -356,4 +356,7 @@ EN = {
     "🧮 حاسبة": "🧮 Calculator",
     "🧰 <b>أدوات يومية</b>\n\nكلها مجانية، مفيش أي تكلفة شهرية:\n📖 آية اليوم\n💵 سعر الدولار مقابل الجنيه\n🔳 QR code لأي لينك أو نص\n🧮 حاسبة سريعة\n⏰ تذكير شخصي": "🧰 <b>Daily tools</b>\n\nAll free, no monthly cost:\n📖 Verse of the day\n💵 Dollar to pound rate\n🔳 QR code for any link or text\n🧮 Quick calculator\n⏰ Personal reminder",
     "🧰 أدوات": "🧰 Tools",
+
+    "⚠️ منع الروابط محتاج الأول إن البوت يقرا رسايل الجروب:\n@BotFather ← /setprivacy ← @EhalatyaiBot ← Disable.\n\nمن غير كده البوت مش بيشوف الرسايل العادية، فمش هيمسح حاجة. الأمر ده مش هيعمل حاجة دلوقتي.": "⚠️ Anti-link needs the bot to read group messages first:\n@BotFather ← /setprivacy ← @EhalatyaiBot ← Disable.\n\nWithout that the bot never sees ordinary messages, so it deletes nothing. This command does nothing right now.",
+    "\n\n⚠️ منع الروابط مش هيعمل حاجة غير لما تقفل privacy mode من @BotFather (/setprivacy ← Disable).": "\n\n⚠️ Anti-link does nothing until privacy mode is turned off in @BotFather (/setprivacy ← Disable).",
 }

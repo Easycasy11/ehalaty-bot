@@ -294,6 +294,13 @@ check("10a the contest week ends on Friday", end.weekday() == 4, end)
 check("10b the week that just finished is the last one", end <= NOW < end + datetime.timedelta(days=7), (start, end))
 check("10c the week key is stable", week == "W%s" % start.date().isoformat(), week)
 
+# the very first sweep only marks the start: no retroactive payout
+mark = len(OUT)
+check("10d the first sweep pays nothing", bot.contest_sweep() == 0, AWARDED)
+check("10e the start is marked", KV.get("contest_started") is not None, KV.get("contest_started"))
+KV.pop("contest_started", None)
+KV["contest_started"] = {"at": (NOW - datetime.timedelta(days=30)).isoformat()}
+
 mark = len(OUT)
 paid = bot.contest_sweep()
 body = "\n".join(texts(mark))

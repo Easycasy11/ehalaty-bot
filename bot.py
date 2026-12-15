@@ -2169,6 +2169,31 @@ def contest_sweep():
             return 0
     except Exception:
         pass
+    # The contest starts when this code first runs: a week that finished before
+    # that is marked as skipped, never paid, so nothing is handed out retroactively.
+    try:
+        started = store.kv_get("contest_started")
+    except Exception:
+        started = None
+    if not started:
+        started = {"at": local_now().isoformat()}
+        try:
+            store.kv_set("contest_started", started)
+        except Exception as exc:
+            log.warning("contest start marker failed: %s", exc)
+        log.info("weekly contest: starts now (%s), nothing paid for earlier weeks", started["at"])
+        return 0
+    try:
+        started_at = datetime.datetime.fromisoformat(started.get("at"))
+    except Exception:
+        started_at = None
+    if started_at and end < started_at:
+        try:
+            store.kv_set(marker, {"week": week, "paid": 0, "skipped": "week ended before the contest started"})
+        except Exception:
+            pass
+        log.info("weekly contest %s: ended before the contest started, nothing paid", week)
+        return 0
     try:
         top = store.week_earners(start, end, limit=3)
     except Exception as exc:

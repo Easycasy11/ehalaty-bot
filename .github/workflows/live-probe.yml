@@ -1,0 +1,26 @@
+name: live-probe
+
+# Diagnostic: proves the reminder thread inside the LIVE poller is working, by
+# writing one reminder for a chat id that cannot exist, waiting for the running
+# worker to process it, then deleting it. Sends nothing to anyone.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: probe
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+        run: python3 probe.py

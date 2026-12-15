@@ -19,6 +19,11 @@ jobs:
           python-version: "3.11"
       - name: install
         run: pip install -r requirements.txt
+      - name: audit (read only)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+        run: python3 audit.py
       - name: probe
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

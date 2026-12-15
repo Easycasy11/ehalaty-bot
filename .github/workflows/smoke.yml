@@ -1,0 +1,27 @@
+name: smoke
+
+# Read-only health check against the live database and Telegram: proves the new
+# tables and functions exist, the gate channel is what the bot runs with, and
+# whether the bot is an admin there. It sends nothing to any member.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: smoke
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+        run: python3 smoke.py

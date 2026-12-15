@@ -24,6 +24,11 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
         run: python3 audit.py
+      - name: counts (read only)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+        run: python3 counts.py
       - name: probe
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

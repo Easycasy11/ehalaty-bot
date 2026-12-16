@@ -33,20 +33,33 @@ class PgStore:
             self._conn.autocommit = True
         return self._conn
 
+    def _run(self, sql, params, fetch):
+        """Run one statement and turn every database error into a StoreError.
+
+        The SQL functions refuse things on purpose ('listing limit reached',
+        'reward below minimum', ...). Without this translation psycopg2 raises
+        its own exception, the handler in bot.py never sees a StoreError, and
+        the member gets no reply at all.
+        """
+        try:
+            with self.conn().cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(sql, params or ())
+                if fetch == "one":
+                    return cur.fetchone()
+                if fetch == "all":
+                    return cur.fetchall()
+                return cur.rowcount
+        except psycopg2.Error as exc:
+            raise StoreError(str(exc).strip()) from exc
+
     def _one(self, sql, params=None):
-        with self.conn().cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute(sql, params or ())
-            return cur.fetchone()
+        return self._run(sql, params, "one")
 
     def _all(self, sql, params=None):
-        with self.conn().cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute(sql, params or ())
-            return cur.fetchall()
+        return self._run(sql, params, "all")
 
     def _exec(self, sql, params=None):
-        with self.conn().cursor() as cur:
-            cur.execute(sql, params or ())
-            return cur.rowcount
+        return self._run(sql, params, "exec")
 
     # ---------- settings ----------
     def setting(self, key, default=None):

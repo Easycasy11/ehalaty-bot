@@ -805,6 +805,41 @@ check("21l a member cannot read the sales totals", "للمسؤول بس" in "\n"
 
 bot.call = _real_call
 
+# ------------------------------------------------- database errors reach the member
+import pg_store
+
+
+class BadCursor:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def execute(self, *args, **kwargs):
+        raise pg_store.psycopg2.errors.RaiseException("listing limit reached")
+
+
+class BadConn:
+    closed = False
+
+    def cursor(self, **kwargs):
+        return BadCursor()
+
+
+store_under_test = pg_store.PgStore.__new__(pg_store.PgStore)
+store_under_test._conn = BadConn()
+try:
+    store_under_test._one("select 1")
+    raised = None
+except pg_store.StoreError as exc:
+    raised = str(exc)
+check("22a a database refusal becomes a StoreError the bot can explain",
+      raised is not None and "listing limit reached" in raised, raised)
+source = open("bot.py", encoding="utf-8").read()
+check("22b bot.py maps that refusal to a plain message",
+      "listing limit reached" in source, "")
+
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
 if failed:

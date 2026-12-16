@@ -61,6 +61,13 @@ def main():
              "%s | active=%s under1000=%s bad_hold=%s bot_create_listing=%s" % (
                  [(r["key"], r["value"]) for r in settings], listings["active"],
                  listings["under"], listings["bad_hold"], fn["n"]))
+        if listings["bad_hold"]:
+            bad = store._all(
+                "select id, title, status, reward_points, slots_total, slots_taken, held_points"
+                "  from public.listings where status = 'active'"
+                "   and held_points <> greatest(0, slots_total - slots_taken) * reward_points")
+            for row in bad:
+                line("  hold mismatch", "WARN", dict(row))
     except Exception as exc:
         line("publish 1000/10", "FAIL", str(exc))
 
@@ -83,7 +90,7 @@ def main():
 
     # 5 tools
     try:
-        ayah = bot.fetch_ayah(None)
+        ayah = bot.fetch_ayah("2:255")
         line("tool: ayah", "OK" if ayah and ayah.get("text") else "FAIL",
              "%s %s" % ((ayah or {}).get("surah"), (ayah or {}).get("number")))
     except Exception as exc:
@@ -118,7 +125,7 @@ def main():
     # 7 weekly contest
     try:
         rows = store._all("select key, value from public.app_settings"
-                          " where key like 'contest%' order by key")
+                          " where key like %s order by key", ("contest%",))
         awarded = store._one("select count(*) as n from public.bot_award_week")
         line("weekly contest", "OK" if rows else "FAIL",
              "%s | awards logged=%s" % ([(r["key"], r["value"]) for r in rows], awarded["n"]))
@@ -142,13 +149,13 @@ def main():
     # 9 forced subscription gate
     try:
         bot.GATE["loaded_at"] = 0
-        cfg = bot.gate_config()
+        handles = bot.gate_config() or []
         checks = []
-        for handle in (cfg or {}).get("channels", []):
+        for handle in handles:
             member = bot.call("getChatMember", chat_id=handle, user_id=me.get("id")) or {}
             checks.append((handle, member.get("status")))
-        line("gate channels", "OK" if cfg and cfg.get("enabled") else "OFF",
-             "%s | bot status: %s" % (cfg, checks))
+        line("gate channels", "OK" if handles else "OFF",
+             "%s | bot status: %s" % (handles, checks))
     except Exception as exc:
         line("gate channels", "FAIL", str(exc))
 

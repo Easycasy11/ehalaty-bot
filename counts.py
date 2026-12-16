@@ -30,6 +30,10 @@ def main():
         print("joined_bot_last_7d (profiles.created_at of linked users):",
               one("select count(*) as n from public.bot_links b join public.profiles p on p.id = b.user_id"
                   " where b.telegram_id is not null and p.created_at >= now() - interval '7 days'"))
+    if "created_at" in cols:
+        print("joined_bot_last_24h (bot_links.created_at):",
+              one("select count(*) as n from public.bot_links"
+                  " where telegram_id is not null and created_at >= now() - interval '24 hours'"))
     print("profiles_with_points:", one("select count(*) as n from public.profiles where coalesce(points, 0) > 0"))
     print("bot_members_with_points:",
           one("select count(distinct b.user_id) as n from public.bot_links b"

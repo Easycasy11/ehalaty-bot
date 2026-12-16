@@ -66,6 +66,20 @@ def main():
         holders = ["FAILED: %s" % exc]
     print("advisory lock holders:", holders)
 
+    try:
+        pay = store._all(
+            "select p.created_at, p.package, p.points, p.stars, p.telegram_payment_charge_id,"
+            "       coalesce(pr.display_name, p.user_id::text) as buyer"
+            "  from public.bot_payments p left join public.profiles pr on pr.id = p.user_id"
+            " order by p.created_at desc limit 5")
+        stats = store._one("select count(*) as n, coalesce(sum(stars),0) as stars,"
+                           "       coalesce(sum(points),0) as points from public.bot_payments")
+    except Exception as exc:
+        pay, stats = ["FAILED: %s" % exc], None
+    print("\nstars payments:", stats)
+    for row in pay:
+        print("  ", row)
+
     members = store._one("select count(*) as n from public.bot_links where telegram_id is not null")
     print("\nbot members:", members["n"])
     langs = store._all(

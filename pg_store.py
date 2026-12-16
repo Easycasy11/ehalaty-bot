@@ -183,6 +183,18 @@ class PgStore:
             " from public.listings where owner_id = %s order by created_at desc limit 30", (user_id,))
 
     # ---------- listings: writing ----------
+    def credit_stars_payment(self, user_id, telegram_id, package, points, stars, charge_id,
+                             provider_charge_id=None, payload=None, raw=None):
+        row = self._one(
+            "select * from public.bot_credit_stars_payment(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (user_id, int(telegram_id) if telegram_id else None, package, int(points), int(stars),
+             charge_id, provider_charge_id, payload, json.dumps(raw) if raw else None),
+        )
+        return dict(row) if row else None
+
+    def stars_stats(self):
+        return self._one("select * from public.bot_stars_stats()")
+
     def create_listing(self, user_id, kind, title, ref, action, reward, slots=1):
         row = self._one(
             "select * from public.bot_create_listing(%s, %s::public.listing_type, %s, %s, %s, %s, %s)",

@@ -165,6 +165,18 @@ class Store:
         rows = self._select("listings", {"id": "eq.%s" % listing_id, "select": self.LISTING_FIELDS})
         return rows[0] if rows else None
 
+    def credit_stars_payment(self, user_id, telegram_id, package, points, stars, charge_id,
+                             provider_charge_id=None, payload=None, raw=None):
+        return self._rpc("bot_credit_stars_payment", {
+            "p_user": user_id, "p_telegram_id": telegram_id, "p_package": package,
+            "p_points": int(points), "p_stars": int(stars), "p_charge_id": charge_id,
+            "p_provider_charge_id": provider_charge_id, "p_payload": payload,
+            "p_raw": json.dumps(raw) if raw else None,
+        })
+
+    def stars_stats(self):
+        return self._rpc("bot_stars_stats", {})
+
     def create_listing(self, user_id, kind, title, ref, action, reward, slots=1):
         return self._rpc("bot_create_listing", {
             "p_user": user_id, "p_type": kind, "p_title": title,

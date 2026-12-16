@@ -437,6 +437,7 @@ def main_menu():
         [{"text": tr("➕ انشر إعلان"), "callback_data": "new"}],
         [{"text": tr("💰 رصيدي"), "callback_data": "balance"},
          {"text": tr("🔗 لينك الإحالة"), "callback_data": "invite"}],
+        [{"text": tr("🪙 شراء نقاط"), "callback_data": "buy"}],
         [{"text": tr("🧰 أدوات"), "callback_data": "tools"},
          {"text": tr("⏰ تذكير"), "callback_data": "remind"}],
         [{"text": tr("🌐 الموقع"), "url": SITE},
@@ -1424,6 +1425,165 @@ def search_page(chat_id, message_id, page, tg_user):
     SESSIONS[chat_id] = session
     edit(chat_id, message_id, section_text(kind, rows, total, q, page, profile["id"]),
          section_keyboard(kind, rows, page, pages, prefix="spage", me=profile["id"]))
+
+
+
+# ---------------------------------------------------------------- stars shop
+# Telegram Stars: digital goods must be sold in XTR and sendInvoice takes no
+# provider_token for them (core.telegram.org/bots/payments-stars). Every paid
+# invoice is credited once, keyed by telegram_payment_charge_id.
+STARS_PACKAGES = [
+    ("p10000", 10000, 30),
+    ("p50000", 50000, 130),
+    ("p250000", 250000, 600),
+]
+STARS_BY_ID = {pack[0]: pack for pack in STARS_PACKAGES}
+
+
+def _num(value):
+    """10,000 reads better than 10000 for a price."""
+    try:
+        return "{:,}".format(int(value))
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def stars_shop_text():
+    lines = [tr("🪙 <b>شراء نقاط بالنجوم</b>"), ""]
+    for _, points, stars in STARS_PACKAGES:
+        # \u200e keeps the numbers and the star in one left-to-right run
+        lines.append("• <b>\u200e%s</b> %s = \u200e%s ⭐" % (_num(points), tr("نقطة"), stars))
+    lines.append("")
+    lines.append(tr("النجوم بتتحاسب من تيليجرام على حسابك، والنقاط بتنزل في رصيدك على طول بعد الدفع."))
+    return "\n".join(lines)
+
+
+def stars_shop_keyboard():
+    rows = []
+    for pack_id, points, stars in STARS_PACKAGES:
+        rows.append([{"text": "\u200e%s %s · %s ⭐" % (_num(points), tr("نقطة"), stars),
+                      "callback_data": "buy:%s" % pack_id}])
+    rows.append(back_row())
+    return rows
+
+
+def show_stars_shop(chat_id, message_id, tg_user):
+    if not get_profile(chat_id, tg_user):
+        return
+    edit(chat_id, message_id, stars_shop_text(), stars_shop_keyboard())
+
+
+def send_stars_invoice(chat_id, tg_user, package_id):
+    pack = STARS_BY_ID.get(package_id)
+    profile = get_profile(chat_id, tg_user)
+    if not pack or not profile:
+        return
+    _, points, stars = pack
+    label = tr("%s نقطة") % _num(points)
+    sent = call("sendInvoice",
+                chat_id=chat_id,
+                title=label,
+                description=tr("شراء %s نقطة في إحالاتي") % _num(points),
+                payload="stars:%s:%s" % (package_id, profile["id"]),
+                currency="XTR",
+                prices=[{"label": label, "amount": stars}])
+    if not sent:
+        send(chat_id, tr("مش قادر أفتح صفحة الدفع دلوقتي. جرّب تاني بعد شوية."), [back_row()])
+
+
+def stars_package_from_payload(payload):
+    parts = (payload or "").split(":")
+    if len(parts) >= 2 and parts[0] == "stars":
+        return STARS_BY_ID.get(parts[1])
+    return None
+
+
+def on_pre_checkout(q):
+    """Approve only what we actually sell: a known package, in XTR, for its price."""
+    load_lang(q.get("from") or {})
+    qid = q.get("id")
+    pack = stars_package_from_payload(q.get("invoice_payload"))
+    currency = q.get("currency")
+    total = q.get("total_amount")
+    if pack and currency == "XTR" and int(total or 0) == pack[2]:
+        call("answerPreCheckoutQuery", pre_checkout_query_id=qid, ok=True)
+        return
+    log.warning("pre_checkout refused: payload=%s currency=%s total=%s",
+                q.get("invoice_payload"), currency, total)
+    call("answerPreCheckoutQuery", pre_checkout_query_id=qid, ok=False,
+         error_message=tr("الباقة مش معروفة، جرّب تاني من «شراء نقاط»."))
+
+
+def handle_stars_payment(chat_id, tg_user, payment):
+    """Only a successful_payment update may deliver the points (Telegram's rule)."""
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    pack = stars_package_from_payload(payment.get("invoice_payload"))
+    stars = int(payment.get("total_amount") or 0)
+    charge = (payment.get("telegram_payment_charge_id") or "").strip()
+    if not pack or stars != pack[2] or not charge:
+        log.error("unknown stars payment payload=%s stars=%s charge=%s",
+                  payment.get("invoice_payload"), stars, charge)
+        send(chat_id, tr("وصلنا الدفع بس مقدرناش نحدد الباقة. ابعت /paysupport وهنراجعها."),
+             [back_row()])
+        return
+    package_id, points, _ = pack
+    try:
+        row = store.credit_stars_payment(
+            profile["id"], tg_user.get("id"), package_id, points, stars, charge,
+            payment.get("provider_payment_charge_id"), payment.get("invoice_payload"), payment)
+    except StoreError as exc:
+        log.error("credit_stars_payment failed: %s", exc)
+        send(chat_id, tr("الدفع وصل بس حصلت مشكلة في إضافة النقاط. ابعت /paysupport وهنراجعها."),
+             [back_row()])
+        return
+    fresh = store.profile(profile["id"]) or profile
+    balance = (row or {}).get("balance", fresh.get("points", 0))
+    if (row or {}).get("credited"):
+        log.info("stars payment credited: user=%s package=%s points=%s charge=%s",
+                 profile["id"], package_id, points, charge)
+        send(chat_id, tr("✅ <b>تم الدفع</b>\n\nاتضاف <b>%s</b> نقطة لرصيدك.\n"
+                         "رصيدك دلوقتي: <b>%s</b> نقطة.") % (_num(points), _num(balance)),
+             [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}],
+              [{"text": tr("➕ انشر إعلان"), "callback_data": "new"}], back_row()])
+    else:
+        log.info("stars payment already credited: charge=%s", charge)
+        send(chat_id, tr("الدفعة دي متسجلة عندنا قبل كده، ورصيدك زي ما هو: <b>%s</b> نقطة.")
+             % balance, [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}], back_row()])
+
+
+def stars_support_text():
+    admin = ""
+    try:
+        ids = store.admin_telegram_ids() or []
+        if ids:
+            admin = ' <a href="tg://user?id=%s">%s</a>' % (ids[0], tr("المسؤول"))
+    except Exception:
+        admin = ""
+    return tr("📮 <b>مشكلة في دفعة؟</b>\n\nابعت لنا%s واكتب رقم العملية (بيظهر في الإيصال "
+              "اللي في شات البوت). هنراجع الدفعة ونرجّع النجوم لو لزم.") % admin
+
+
+def stars_terms_text():
+    return tr("📄 <b>الشروط</b>\n\nالنقاط جوه البوت قيمة افتراضية للاستخدام في إحالاتي بس، "
+              "مش فلوس ومش قابلة للسحب أو التحويل.\nالدفع بالنجوم بيتم من تيليجرام، "
+              "والاسترجاع بيتم بنفس طريقة الدفع حسب سياسة تيليجرام.\nلأي مشكلة ابعت /paysupport.")
+
+
+def show_stars_stats(chat_id):
+    try:
+        row = store.stars_stats() or {}
+    except StoreError as exc:
+        log.error("stars_stats failed: %s", exc)
+        send(chat_id, tr("مش قادر أقرا أرقام النجوم دلوقتي."))
+        return
+    last = row.get("last_at")
+    send(chat_id, tr("🪙 <b>مبيعات النجوم</b>\n\nعدد العمليات: <b>%s</b>\n"
+                     "إجمالي النجوم: <b>%s</b>\nإجمالي النقاط: <b>%s</b>\n"
+                     "عدد المشترين: <b>%s</b>\nآخر عملية: %s")
+         % (row.get("payments", 0), row.get("stars", 0), row.get("points", 0),
+            row.get("buyers", 0), last.strftime("%Y-%m-%d %H:%M") if last else "—"))
 
 
 # ---------------------------------------------------------------- publish
@@ -2750,6 +2910,14 @@ def on_callback(cb):
         answer_cb(cb_id)
         show_menu(chat_id, tg_user, message_id)
         return
+    if data == "buy":
+        answer_cb(cb_id)
+        show_stars_shop(chat_id, message_id, tg_user)
+        return
+    if head == "buy":
+        answer_cb(cb_id)
+        send_stars_invoice(chat_id, tg_user, parts[1] if len(parts) > 1 else "")
+        return
     if data == "top":
         answer_cb(cb_id)
         show_top(chat_id, message_id, tg_user)
@@ -2945,6 +3113,9 @@ def on_message(message):
     if not chat_id:
         return
     load_lang(tg_user)
+    if message.get("successful_payment"):
+        handle_stars_payment(chat_id, tg_user, message["successful_payment"])
+        return
     if is_group(message):
         # Group protection first (anti-link, welcome, /protect and /welcome).
         try:
@@ -2981,6 +3152,18 @@ def on_message(message):
         return
     if text.startswith("/language") or text.startswith("/lang"):
         ask_language(chat_id)
+        return
+    if text.startswith("/paysupport"):
+        send(chat_id, stars_support_text())
+        return
+    if text.startswith("/terms"):
+        send(chat_id, stars_terms_text())
+        return
+    if text.startswith("/stars"):
+        if is_bot_admin(tg_user):
+            show_stars_stats(chat_id)
+        else:
+            send(chat_id, tr("الأمر ده للمسؤول بس."))
         return
     if text.startswith("/help"):
         send(chat_id, tr("الأوامر: /start للقائمة، /balance للرصيد، /invite للينك الإحالة."))
@@ -3020,7 +3203,8 @@ def main():
             log.info("run window finished, exiting so the next scheduled run takes over")
             return
         try:
-            updates = call("getUpdates", offset=offset, timeout=25, allowed_updates=["message", "callback_query"]) or []
+            updates = call("getUpdates", offset=offset, timeout=25,
+                           allowed_updates=["message", "callback_query", "pre_checkout_query"]) or []
         except Exception as exc:  # keep the loop alive whatever happens
             log.exception("getUpdates failed: %s", exc)
             time.sleep(3)
@@ -3032,6 +3216,8 @@ def main():
                     on_message(upd["message"])
                 elif "callback_query" in upd:
                     on_callback(upd["callback_query"])
+                elif "pre_checkout_query" in upd:
+                    on_pre_checkout(upd["pre_checkout_query"])
             except Exception:
                 log.exception("handler failed")
 

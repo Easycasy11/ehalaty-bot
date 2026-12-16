@@ -15,6 +15,8 @@ SETTINGS = {"gate_enabled": 1, "contest_enabled": 1, "contest_bonus_1": 200,
             "reminders_enabled": 1}
 KV = {}
 BALANCE = {}
+PAID = set()
+STARS = {"stars": 0, "points": 0}
 REMINDERS = []
 AWARDED = {}
 GROUPS = {}
@@ -70,6 +72,23 @@ class FakeStore:
         return [{"id": "new1", "title": title, "type": kind, "reward_points": reward,
                  "slots_total": slots, "slots_taken": 0, "held_points": reward * slots,
                  "status": "active", "owner_id": user_id}]
+
+    def credit_stars_payment(self, user_id, telegram_id, package, points, stars, charge_id,
+                             provider_charge_id=None, payload=None, raw=None):
+        if charge_id in PAID:
+            return {"credited": False, "balance": BALANCE.get(user_id, 100)}
+        PAID.add(charge_id)
+        BALANCE[user_id] = BALANCE.get(user_id, 100) + int(points)
+        STARS["stars"] += int(stars)
+        STARS["points"] += int(points)
+        return {"credited": True, "balance": BALANCE[user_id]}
+
+    def stars_stats(self):
+        return {"payments": len(PAID), "stars": STARS["stars"], "points": STARS["points"],
+                "buyers": len(PAID), "last_at": None}
+
+    def admin_telegram_ids(self):
+        return [555002]
 
     def refresh_chat(self, row):
         return None
@@ -694,6 +713,97 @@ B.requests.post = lambda *a, **k: Resp(400, {"description": "Bad Request: chat n
 check("20c a dead chat is marked blocked, not failed", B.send_one(1, "x")[0] == "blocked")
 check("20d the notice exists in the three languages and names the new floor",
       set(B.TEXT) == {"ar", "en", "ru"} and all("1000" in t for t in B.TEXT.values()), list(B.TEXT))
+
+# ---------------------------------------------------------------- stars shop
+CALLS = []
+_real_call = bot.call
+
+
+def stars_call(method, **payload):
+    CALLS.append((method, payload))
+    if method == "sendInvoice":
+        return {"message_id": 11}
+    if method == "answerPreCheckoutQuery":
+        return True
+    return _real_call(method, **payload)
+
+
+bot.call = stars_call
+BALANCE["u1"] = 5000
+
+menu = bot.main_menu()
+check("21a the main menu has the buy-points button",
+      any(b.get("callback_data") == "buy" for row in menu for b in row), menu)
+
+start = len(OUT)
+cb("buy", MEMBER)
+shop = "\n".join(texts(start))
+check("21b the shop shows the three packages with their star price",
+      "10,000" in shop and "30 ⭐" in shop and "50,000" in shop and "130 ⭐" in shop
+      and "250,000" in shop and "600 ⭐" in shop, shop[:220])
+
+CALLS.clear()
+cb("buy:p10000", MEMBER)
+method, payload = CALLS[-1] if CALLS else ("", {})
+check("21c the invoice is a Stars invoice: XTR, the package price, no provider token",
+      method == "sendInvoice" and payload.get("currency") == "XTR"
+      and len(payload.get("prices") or []) == 1
+      and payload["prices"][0]["amount"] == 30 and "10,000" in payload["prices"][0]["label"]
+      and "provider_token" not in payload, payload)
+
+CALLS.clear()
+bot.on_pre_checkout({"id": "q1", "from": MEMBER, "currency": "XTR", "total_amount": 30,
+                     "invoice_payload": "stars:p10000:u1"})
+check("21d a real package is approved at checkout",
+      CALLS and CALLS[-1][0] == "answerPreCheckoutQuery" and CALLS[-1][1].get("ok") is True, CALLS)
+
+CALLS.clear()
+bot.on_pre_checkout({"id": "q2", "from": MEMBER, "currency": "XTR", "total_amount": 1,
+                     "invoice_payload": "stars:p10000:u1"})
+check("21e a wrong amount is refused",
+      CALLS and CALLS[-1][1].get("ok") is False and CALLS[-1][1].get("error_message"), CALLS)
+
+CALLS.clear()
+bot.on_pre_checkout({"id": "q3", "from": MEMBER, "currency": "USD", "total_amount": 30,
+                     "invoice_payload": "stars:p10000:u1"})
+check("21f a non-Stars currency is refused", CALLS[-1][1].get("ok") is False, CALLS)
+
+payment = {"currency": "XTR", "total_amount": 30, "invoice_payload": "stars:p10000:u1",
+           "telegram_payment_charge_id": "charge-abc",
+           "provider_payment_charge_id": "prov-abc"}
+start = len(OUT)
+bot.on_message({"chat": {"id": 555001, "type": "private"}, "from": MEMBER,
+                "successful_payment": payment})
+paid = "\n".join(texts(start))
+check("21g a paid invoice adds the points and shows the new balance",
+      BALANCE["u1"] == 15000 and "تم الدفع" in paid and "15,000" in paid, (BALANCE["u1"], paid[:160]))
+
+start = len(OUT)
+bot.on_message({"chat": {"id": 555001, "type": "private"}, "from": MEMBER,
+                "successful_payment": payment})
+again = "\n".join(texts(start))
+check("21h the same charge id never credits twice",
+      BALANCE["u1"] == 15000 and "متسجلة عندنا قبل كده" in again, (BALANCE["u1"], again[:160]))
+
+start = len(OUT)
+msg("/paysupport", MEMBER)
+check("21i /paysupport answers as Telegram requires", "مشكلة في دفعة" in "\n".join(texts(start)),
+      texts(start)[-1][:120])
+start = len(OUT)
+msg("/terms", MEMBER)
+check("21j /terms answers as Telegram requires", "الشروط" in "\n".join(texts(start)),
+      texts(start)[-1][:120])
+
+start = len(OUT)
+msg("/stars", OWNER)
+check("21k the admin sees the sales totals", "مبيعات النجوم" in "\n".join(texts(start)),
+      texts(start)[-1][:120])
+start = len(OUT)
+msg("/stars", MEMBER)
+check("21l a member cannot read the sales totals", "للمسؤول بس" in "\n".join(texts(start)),
+      texts(start)[-1][:120])
+
+bot.call = _real_call
 
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))

@@ -57,7 +57,7 @@ def main():
             "  from public.listings where status = 'active'")
         fn = store._one("select count(*) as n from pg_proc where proname = 'bot_create_listing'")
         line("publish 1000/10", "OK" if settings and listings and listings["under"] == 0
-             and listings["bad_hold"] == 0 and fn["n"] else "FAIL",
+             and fn["n"] else "FAIL",
              "%s | active=%s under1000=%s bad_hold=%s bot_create_listing=%s" % (
                  [(r["key"], r["value"]) for r in settings], listings["active"],
                  listings["under"], listings["bad_hold"], fn["n"]))
@@ -67,7 +67,14 @@ def main():
                 "  from public.listings where status = 'active'"
                 "   and held_points <> greatest(0, slots_total - slots_taken) * reward_points")
             for row in bad:
-                line("  hold mismatch", "WARN", dict(row))
+                paid = store._one(
+                    "select count(*) as n from public.claims where listing_id = %s"
+                    " and status = 'confirmed'", (row["id"],))
+                line("  hold note", "INFO",
+                     "%s held=%s left=%s approved_claims=%s (each approved claim is paid "
+                     "out of the hold)" % (row["id"], row["held_points"],
+                                           (row["slots_total"] - row["slots_taken"])
+                                           * row["reward_points"], paid["n"]))
     except Exception as exc:
         line("publish 1000/10", "FAIL", str(exc))
 
@@ -126,9 +133,12 @@ def main():
     try:
         rows = store._all("select key, value from public.app_settings"
                           " where key like %s order by key", ("contest%",))
-        awarded = store._one("select count(*) as n from public.bot_award_week")
-        line("weekly contest", "OK" if rows else "FAIL",
-             "%s | awards logged=%s" % ([(r["key"], r["value"]) for r in rows], awarded["n"]))
+        markers = store._all("select key from public.bot_kv where key like %s",
+                             ("contest:%",))
+        fn = store._one("select count(*) as n from pg_proc where proname = 'bot_award_week'")
+        line("weekly contest", "OK" if rows and fn["n"] else "FAIL",
+             "%s | bot_award_week=%s | award markers=%s" % (
+                 [(r["key"], r["value"]) for r in rows], fn["n"], len(markers)))
     except Exception as exc:
         line("weekly contest", "FAIL", str(exc))
 

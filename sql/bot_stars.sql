@@ -66,6 +66,15 @@ begin
    where id = p_user
   returning points into v_balance;
 
+  -- same ledger the task payouts use, so a Stars purchase shows up in the
+  -- member's point history next to everything else
+  begin
+    insert into public.points_ledger (user_id, delta, reason, kind)
+    values (p_user, p_points, 'stars ' || p_package, 'stars');
+  exception when others then
+    raise warning 'bot_credit_stars_payment: ledger row skipped (%): %', p_package, sqlerrm;
+  end;
+
   credited := true;
   balance := coalesce(v_balance, 0);
   return next;

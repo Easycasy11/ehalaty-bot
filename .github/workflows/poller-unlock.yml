@@ -1,0 +1,32 @@
+name: poller-unlock
+
+# Frees the advisory lock when the process holding it is no longer polling the
+# bot (see getupdates_check.py). Dry by default.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "false = show the holder, true = terminate that session"
+        required: true
+        default: "false"
+
+permissions:
+  contents: read
+
+jobs:
+  unlock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: unlock
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          UNLOCK_APPLY: ${{ inputs.apply }}
+        run: python3 unlock_poller.py

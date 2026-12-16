@@ -8,6 +8,7 @@ import datetime
 import bot
 
 OUT = []
+KEYBOARDS = []
 CHECKS = []
 SETTINGS = {"gate_enabled": 1, "contest_enabled": 1, "contest_bonus_1": 200,
             "contest_bonus_2": 100, "contest_bonus_3": 50, "contest_weekday": 4,
@@ -17,6 +18,14 @@ REMINDERS = []
 AWARDED = {}
 GROUPS = {}
 PEOPLE = {"u1": 555001, "u2": 555002, "u3": 555003}
+TOP_ROWS = [
+    {"id": 1, "title": "Easy Cash", "handle": "@Easycash26", "link": "https://t.me/Easycash26",
+     "description": "قناة إحالاتي الرسمية", "sort_order": 10, "hidden": False},
+    {"id": 2, "title": "قناة شريكة", "handle": "@partner1", "link": "https://t.me/partner1",
+     "description": "قناة شراكة للتجربة", "sort_order": 20, "hidden": False},
+    {"id": 3, "title": "قناة مخفية", "handle": "@partner2", "link": "https://t.me/partner2",
+     "description": "مخفية عن الأعضاء", "sort_order": 30, "hidden": True},
+]
 
 
 class FakeStore:
@@ -108,6 +117,38 @@ class FakeStore:
         AWARDED[key] = {"user_id": user_id, "amount": amount}
         return True
 
+    # TOP partner channels
+    def admin_telegram_ids(self):
+        return [555002]
+
+    def top_channels(self, include_hidden=False):
+        rows = [r for r in TOP_ROWS if include_hidden or not r["hidden"]]
+        return sorted(rows, key=lambda r: (r["sort_order"], r["id"]))
+
+    def top_channel(self, channel_id):
+        for row in TOP_ROWS:
+            if row["id"] == int(channel_id):
+                return dict(row)
+        return None
+
+    def add_top_channel(self, title, handle, link, description, sort_order):
+        row = {"id": max([r["id"] for r in TOP_ROWS] or [0]) + 1, "title": title, "handle": handle,
+               "link": link, "description": description, "sort_order": int(sort_order), "hidden": False}
+        TOP_ROWS.append(row)
+        return dict(row)
+
+    def set_top_channel_hidden(self, channel_id, hidden):
+        for row in TOP_ROWS:
+            if row["id"] == int(channel_id):
+                row["hidden"] = bool(hidden)
+                return dict(row)
+        return None
+
+    def delete_top_channel(self, channel_id):
+        global TOP_ROWS
+        TOP_ROWS = [r for r in TOP_ROWS if r["id"] != int(channel_id)]
+        return True
+
     # groups
     def group_settings(self, chat_id):
         return GROUPS.get(chat_id)
@@ -130,9 +171,18 @@ bot.limits = STORE.limits()
 ADMINS = {555002}
 DELETED = []
 PRIVACY = {"reads": False}
+TOP_COUNT = {"value": 4321}
+KNOWN_CHATS = ("@Easycash26", "@partner1", "@partner2", "@partner9")
 
 
 def fake_call(method, **payload):
+    if method == "getChat":
+        chat_id = str(payload.get("chat_id"))
+        if chat_id in KNOWN_CHATS:
+            return {"id": -1001000000000 - len(chat_id), "title": "قناة " + chat_id.lstrip("@")}
+        return None
+    if method == "getChatMemberCount":
+        return TOP_COUNT["value"]
     if method == "getMe":
         return {"id": 555000, "username": "EhalatyaiBot",
                 "can_read_all_group_messages": PRIVACY["reads"]}
@@ -143,6 +193,7 @@ def fake_call(method, **payload):
         DELETED.append(payload.get("message_id"))
         return True
     OUT.append((method, payload.get("text") or payload.get("caption") or ""))
+    KEYBOARDS.append(payload.get("reply_markup") or {})
     return {"message_id": 1}
 
 
@@ -171,6 +222,11 @@ OWNER = {"id": 555002, "username": "owner", "first_name": "صاحب الإعلا
 def check(name, ok, detail=""):
     CHECKS.append((name, bool(ok)))
     print(("PASS  " if ok else "FAIL  ") + name + (("  -- " + str(detail)) if detail and not ok else ""))
+
+
+def last_keys():
+    """The inline keyboard of the last message the bot sent."""
+    return (KEYBOARDS[-1] or {}).get("inline_keyboard") or []
 
 
 def texts(since=0):
@@ -399,6 +455,90 @@ missing_en = sorted(k for k in keys if k not in EN)
 missing_ru = sorted(k for k in keys if k not in RU)
 check("16a every text has an English translation", not missing_en, missing_en[:5])
 check("16b every text has a Russian translation", not missing_ru, missing_ru[:5])
+
+# ---------------------------------------------------------------- TOP section
+check("18a the main menu has a TOP button",
+      any(b.get("callback_data") == "top" for row in bot.main_menu() for b in row), bot.main_menu())
+check("18b TOP is the first row of the menu", bot.main_menu()[0][0]["callback_data"] == "top",
+      bot.main_menu()[0])
+
+mark = len(OUT)
+cb("top", MEMBER)
+body = "\n".join(texts(mark))
+check("18c the section lists the visible channels with their subscriber count",
+      "Easy Cash" in body and "4,321" in body and "قناة شراكة للتجربة" in body, body[:400])
+check("18d a hidden channel is not shown to members", "قناة مخفية" not in body, body[:400])
+check("18e each channel has a join button with its own link",
+      any(b.get("url") == "https://t.me/Easycash26" for row in last_keys() for b in row), last_keys())
+check("18f a member does not see the admin panel",
+      not any(b.get("callback_data") == "top:admin" for row in last_keys() for b in row), last_keys())
+
+TOP_COUNT["value"] = None
+bot.TOP_COUNTS.clear()
+mark = len(OUT)
+cb("top", MEMBER)
+body = "\n".join(texts(mark))
+check("18g an unreadable count shows a dash", "👥 —" in body and "4,321" not in body, body[:300])
+TOP_COUNT["value"] = 4321
+bot.TOP_COUNTS.clear()
+
+mark = len(OUT)
+cb("top", OWNER)
+check("18h the admin sees the management button",
+      any(b.get("callback_data") == "top:admin" for row in last_keys() for b in row), last_keys())
+mark = len(OUT)
+cb("top:admin", OWNER)
+body = "\n".join(texts(mark))
+check("18i the admin screen lists hidden channels too", "قناة مخفية" in body and "المخفي: 1" in body, body[:300])
+
+mark = len(OUT)
+cb("top:hide:2", OWNER)
+check("18j an admin can hide a channel", TOP_ROWS[1]["hidden"] is True, TOP_ROWS[1])
+cb("top:hide:2", OWNER)
+check("18k and show it again", TOP_ROWS[1]["hidden"] is False, TOP_ROWS[1])
+
+mark = len(OUT)
+cb("top:delask:2", OWNER)
+body = "\n".join(texts(mark))
+check("18l deleting asks first", "متأكد" in body, body[:200])
+cb("top:delok:2", OWNER)
+check("18m after confirming the channel is gone", all(r["id"] != 2 for r in TOP_ROWS), TOP_ROWS)
+
+mark = len(OUT)
+cb("top:add", OWNER)
+check("18n the add flow asks for the link first", "1 من 3" in "\n".join(texts(mark)), texts(mark)[-1:])
+mark = len(OUT)
+msg("نص مش لينك", OWNER)
+check("18o a bad link is refused", "مش قادر أقرا اللينك" in "\n".join(texts(mark)), texts(mark)[-1:])
+msg("https://t.me/partner9", OWNER)
+mark = len(OUT)
+msg("قناة شراكة " + "طويلة " * 14, OWNER)
+check("18p a description longer than 80 characters is refused",
+      "أقصر" in "\n".join(texts(mark)), texts(mark)[-1:])
+mark = len(OUT)
+msg("قناة شراكة جديدة", OWNER)
+check("18q the flow moves to the order step", "3 من 3" in "\n".join(texts(mark)), texts(mark)[-1:])
+mark = len(OUT)
+msg("1500", OWNER)
+check("18r an order out of range is refused", "من 1 لـ 999" in "\n".join(texts(mark)), texts(mark)[-1:])
+mark = len(OUT)
+msg("15", OWNER)
+body = "\n".join(texts(mark))
+added = [r for r in TOP_ROWS if r.get("link") == "https://t.me/partner9"]
+check("18s the channel is saved with the title Telegram gave",
+      bool(added) and added[0]["title"] == "قناة partner9" and added[0]["sort_order"] == 15, added)
+check("18t the admin is told it was added", "اتضافت" in body, body[:200])
+
+mark = len(OUT)
+cb("top:admin", MEMBER)
+check("18u a member cannot open the admin panel", "للأدمن بس" in "\n".join(texts(mark)), texts(mark)[-1:])
+
+TOP_ROWS.clear()
+bot.TOP_COUNTS.clear()
+mark = len(OUT)
+cb("top", MEMBER)
+body = "\n".join(texts(mark))
+check("18v the empty section says so calmly", "مفيش قنوات هنا لسه" in body, body[:200])
 
 # ------------------------------------------------------------- list layout
 ROWS = [{"id": "l%s" % i, "title": "قناة تجربة %s" % i, "type": "channel", "reward_points": 10 + i,

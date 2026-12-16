@@ -449,3 +449,32 @@ class Store:
     def award_week(self, week, place, user_id, amount):
         return bool(self._rpc("bot_award_week", {"p_week": week, "p_place": int(place),
                                                  "p_user": user_id, "p_amount": int(amount)}))
+
+    # ---------- TOP: partner channels ----------
+    TOP_FIELDS = "id,title,handle,link,description,sort_order,hidden"
+
+    def top_channels(self, include_hidden=False):
+        params = {"select": self.TOP_FIELDS, "order": "sort_order.asc,id.asc", "limit": "50"}
+        if not include_hidden:
+            params["hidden"] = "is.false"
+        return self._select("bot_top_channels", params)
+
+    def top_channel(self, channel_id):
+        rows = self._select("bot_top_channels", {"id": "eq.%s" % channel_id,
+                                                 "select": self.TOP_FIELDS, "limit": "1"})
+        return rows[0] if rows else None
+
+    def add_top_channel(self, title, handle, link, description, sort_order):
+        rows = self._request("POST", "/rest/v1/bot_top_channels",
+                             json={"title": title, "handle": handle, "link": link,
+                                   "description": description, "sort_order": int(sort_order)})
+        return rows[0] if rows else None
+
+    def set_top_channel_hidden(self, channel_id, hidden):
+        self._request("PATCH", "/rest/v1/bot_top_channels?id=eq.%s" % channel_id,
+                      json={"hidden": bool(hidden)})
+        return self.top_channel(channel_id)
+
+    def delete_top_channel(self, channel_id):
+        self._request("DELETE", "/rest/v1/bot_top_channels?id=eq.%s" % channel_id)
+        return True

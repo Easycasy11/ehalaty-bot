@@ -429,6 +429,7 @@ def ask_language(chat_id, message_id=None):
 
 def main_menu():
     return [
+        [{"text": tr("⭐ TOP"), "callback_data": "top"}],
         [{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"},
          {"text": tr("👥 جروبات"), "callback_data": "list:group:0"},
          {"text": tr("🤖 بوتات"), "callback_data": "list:bot:0"}],
@@ -1482,6 +1483,9 @@ def handle_text(chat_id, text, tg_user):
     if step == "search":
         run_search(chat_id, tg_user, text)
         return
+    if step in ("top_link", "top_desc", "top_order"):
+        handle_top_text(chat_id, tg_user, session, text)
+        return
     if step == "qr":
         SESSIONS.pop(chat_id, None)
         send_qr(chat_id, text, tg_user)
@@ -2442,6 +2446,239 @@ def handle_group_message(message, chat_id, tg_user, text):
     return False
 
 
+# ------------------------------------------------------------------ TOP section
+# Partner channels the owner recommends. The list lives in bot_top_channels and is
+# managed from the bot itself, so adding a partner never needs a deploy.
+TOP_COUNTS = {}
+TOP_COUNT_TTL = 900
+
+
+def is_bot_admin(tg_user):
+    try:
+        return (tg_user or {}).get("id") in (store.admin_telegram_ids() or [])
+    except Exception as exc:
+        log.warning("admin check failed: %s", exc)
+        return False
+
+
+def top_member_count(row, force=False):
+    """Subscriber count, or None when Telegram will not tell us (shown as «—»)."""
+    key = row.get("id")
+    now = time.time()
+    cached = TOP_COUNTS.get(key)
+    if cached and not force and now - cached[1] < TOP_COUNT_TTL:
+        return cached[0]
+    count = None
+    chat = call("getChat", chat_id=row.get("handle") or row.get("link"))
+    if chat and chat.get("id"):
+        answer = call("getChatMemberCount", chat_id=chat["id"])
+        if isinstance(answer, int):
+            count = answer
+    TOP_COUNTS[key] = (count, now)
+    log.info("top: subscribers for %s -> %s", row.get("handle") or row.get("link"), count)
+    return count
+
+
+def people_text(count):
+    if count is None:
+        return tr("👥 —")
+    return tr("👥 %s") % format(int(count), ",")
+
+
+def top_card(row):
+    lines = [tr("⭐ <b>%s</b> · %s") % (html.escape(row.get("title") or ""), people_text(top_member_count(row)))]
+    desc = cut_text(row.get("description"), 70)
+    if desc:
+        lines.append(html.escape(desc))
+    if row.get("hidden"):
+        lines.append(tr("🙈 مخفي"))
+    return "\n".join(lines)
+
+
+def show_top(chat_id, message_id, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    try:
+        rows = store.top_channels()
+    except Exception as exc:
+        log.warning("top_channels failed: %s", exc)
+        rows = []
+    text = tr("⭐ <b>TOP</b> · قنوات الشراكة الموصى بها")
+    kb = []
+    if rows:
+        text += "\n\n" + ("\n" + CARD_RULE + "\n").join(top_card(r) for r in rows)
+        kb = [[{"text": tr("⭐ انضم: %s") % cut_text(r.get("title"), 20), "url": r.get("link") or SITE}]
+              for r in rows]
+    else:
+        text += "\n\n" + tr("مفيش قنوات هنا لسه. القسم ده بيتظبط على طول.")
+    if is_bot_admin(tg_user):
+        kb.append([{"text": tr("⚙️ إدارة TOP"), "callback_data": "top:admin"}])
+    kb.append(back_row())
+    if message_id:
+        edit(chat_id, message_id, text, kb)
+    else:
+        send(chat_id, text, kb)
+
+
+def show_top_admin(chat_id, message_id, tg_user):
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للأدمن بس."))
+        return
+    try:
+        rows = store.top_channels(include_hidden=True)
+    except Exception as exc:
+        log.warning("top_channels (admin) failed: %s", exc)
+        rows = []
+    hidden = len([r for r in rows if r.get("hidden")])
+    text = tr("⚙️ <b>إدارة TOP</b>\n\nعدد القنوات: %s · المخفي: %s") % (len(rows), hidden)
+    if rows:
+        text += "\n\n" + "\n".join(
+            tr("%s %s · ترتيب %s · %s")
+            % ("🙈" if r.get("hidden") else "👁", html.escape(cut_text(r.get("title"), 30)),
+               r.get("sort_order"), people_text(top_member_count(r)))
+            for r in rows)
+    else:
+        text += "\n\n" + tr("مفيش قنوات لسه. ضيف أول واحدة من تحت 👇")
+    kb = []
+    for r in rows:
+        action = (tr("👁 اظهر: %s") if r.get("hidden") else tr("🙈 اخفِ: %s")) % cut_text(r.get("title"), 16)
+        kb.append([{"text": action, "callback_data": "top:hide:%s" % r["id"]},
+                   {"text": "🗑️", "callback_data": "top:delask:%s" % r["id"]}])
+    kb.append([{"text": tr("➕ ضيف قناة"), "callback_data": "top:add"}])
+    kb.append([{"text": tr("🔙 رجوع"), "callback_data": "top"}])
+    if message_id:
+        edit(chat_id, message_id, text, kb)
+    else:
+        send(chat_id, text, kb)
+
+
+def top_channel_from_link(text):
+    """(handle, link, chat) from a t.me link or @name; handle is None for invite links."""
+    raw = (text or "").strip()
+    handle = chat_handle(raw)
+    if handle and "+" not in handle:
+        chat = call("getChat", chat_id=handle)
+        return handle, "https://t.me/" + handle.lstrip("@"), chat
+    if raw.startswith("http") and "t.me/" in raw:
+        return None, raw, None  # private invite link: no handle, no title from Telegram
+    return None, None, None
+
+
+def top_add_start(chat_id, message_id, tg_user):
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للأدمن بس."))
+        return
+    SESSIONS[chat_id] = {"step": "top_link"}
+    edit(chat_id, message_id,
+         tr("➕ <b>قناة جديدة في TOP — 1 من 3</b>\n\nابعت لينك القناة (<code>https://t.me/name</code>) أو <code>@name</code>:"),
+         [[{"text": tr("إلغاء"), "callback_data": "top:admin"}]])
+
+
+def top_save(chat_id, session):
+    title = session.get("top_title") or session.get("top_handle") or tr("قناة")
+    try:
+        row = store.add_top_channel(title, session.get("top_handle"), session.get("top_link"),
+                                    session.get("top_desc"), session.get("top_order"))
+    except Exception as exc:
+        log.warning("add_top_channel failed: %s", exc)
+        send(chat_id, tr("مش قادر أضيف القناة دلوقتي. جرّب تاني بعد شوية."),
+             [[{"text": tr("⚙️ إدارة TOP"), "callback_data": "top:admin"}]])
+        return
+    count = top_member_count(row or {}, force=True)
+    text = tr("✅ اتضافت <b>%s</b> في TOP بالترتيب %s.") % (html.escape(title), session.get("top_order"))
+    if count is None:
+        text += "\n\n" + tr("⚠️ مش قادر أقرا عدد المشتركين، فهيظهر «—». ضيف @EhalatyaiBot أدمن في القناة لو عايز الرقم.")
+    send(chat_id, text, [[{"text": tr("⚙️ إدارة TOP"), "callback_data": "top:admin"}], back_row()])
+
+
+def top_toggle(chat_id, message_id, channel_id, tg_user):
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للأدمن بس."))
+        return
+    try:
+        row = store.top_channel(int(channel_id))
+    except Exception:
+        row = None
+    if not row:
+        show_top_admin(chat_id, message_id, tg_user)
+        return
+    updated = store.set_top_channel_hidden(int(channel_id), not row.get("hidden"))
+    title = html.escape(cut_text(row.get("title"), 30))
+    if (updated or {}).get("hidden"):
+        send(chat_id, tr("🙈 اتخفت «%s».") % title)
+    else:
+        send(chat_id, tr("👁 ظهرت «%s» تاني.") % title)
+    show_top_admin(chat_id, message_id, tg_user)
+
+
+def top_ask_delete(chat_id, message_id, channel_id, tg_user):
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للأدمن بس."))
+        return
+    try:
+        row = store.top_channel(int(channel_id))
+    except Exception:
+        row = None
+    if not row:
+        show_top_admin(chat_id, message_id, tg_user)
+        return
+    edit(chat_id, message_id,
+         tr("🗑️ متأكد إنك عايز تحذف «%s» من TOP؟") % html.escape(cut_text(row.get("title"), 40)),
+         [[{"text": tr("✅ احذف"), "callback_data": "top:delok:%s" % channel_id},
+           {"text": tr("❌ إلغاء"), "callback_data": "top:admin"}]])
+
+
+def top_delete(chat_id, message_id, channel_id, tg_user):
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للأدمن بس."))
+        return
+    try:
+        store.delete_top_channel(int(channel_id))
+    except Exception as exc:
+        log.warning("delete_top_channel failed: %s", exc)
+    show_top_admin(chat_id, message_id, tg_user)
+
+
+def handle_top_text(chat_id, tg_user, session, text):
+    """The three steps of adding a partner channel."""
+    step = session.get("step")
+    if step == "top_link":
+        handle, link, chat = top_channel_from_link(text)
+        if not link:
+            send(chat_id, tr("مش قادر أقرا اللينك ده. ابعته بالشكل <code>https://t.me/name</code> أو <code>@name</code>."),
+                 [[{"text": tr("إلغاء"), "callback_data": "top:admin"}]])
+            return
+        session.update(step="top_desc", top_handle=handle, top_link=link,
+                       top_title=(chat or {}).get("title") or (handle or "").lstrip("@"))
+        note = "" if chat else tr("\n\n⚠️ مش قادر أجيب اسم القناة من تيليجرام، فهيتكتب اليوزر.")
+        send(chat_id, tr("📝 <b>2 من 3 — وصف قصير</b>\n\nسطر واحد يظهر تحت اسم القناة (80 حرف بحد أقصى):") + note,
+             [[{"text": tr("إلغاء"), "callback_data": "top:admin"}]])
+        return
+    if step == "top_desc":
+        if len(text) > 80:
+            send(chat_id, tr("اكتب وصف أقصر (80 حرف بحد أقصى)."),
+                 [[{"text": tr("إلغاء"), "callback_data": "top:admin"}]])
+            return
+        session.update(step="top_order", top_desc=text)
+        send(chat_id, tr("🔢 <b>3 من 3 — الترتيب</b>\n\nاكتب رقم الترتيب (1 يظهر الأول):"),
+             [[{"text": tr("إلغاء"), "callback_data": "top:admin"}]])
+        return
+    if step == "top_order":
+        try:
+            order = int(normalise_digits(text).strip())
+        except ValueError:
+            send(chat_id, tr("اكتب رقم من 1 لـ 999."), [[{"text": tr("إلغاء"), "callback_data": "top:admin"}]])
+            return
+        if not 1 <= order <= 999:
+            send(chat_id, tr("اكتب رقم من 1 لـ 999."), [[{"text": tr("إلغاء"), "callback_data": "top:admin"}]])
+            return
+        session.update(top_order=order)
+        SESSIONS.pop(chat_id, None)
+        top_save(chat_id, session)
+        return
+
+
 # ---------------------------------------------------------------- dispatch
 def on_callback(cb):
     cb_id = cb["id"]
@@ -2496,6 +2733,32 @@ def on_callback(cb):
         answer_cb(cb_id)
         show_menu(chat_id, tg_user, message_id)
         return
+    if data == "top":
+        answer_cb(cb_id)
+        show_top(chat_id, message_id, tg_user)
+        return
+    if head == "top":
+        sub = parts[1] if len(parts) > 1 else ""
+        if sub == "admin":
+            answer_cb(cb_id)
+            show_top_admin(chat_id, message_id, tg_user)
+            return
+        if sub == "add":
+            answer_cb(cb_id)
+            top_add_start(chat_id, message_id, tg_user)
+            return
+        if sub == "hide":
+            answer_cb(cb_id)
+            top_toggle(chat_id, message_id, parts[2], tg_user)
+            return
+        if sub == "delask":
+            answer_cb(cb_id)
+            top_ask_delete(chat_id, message_id, parts[2], tg_user)
+            return
+        if sub == "delok":
+            answer_cb(cb_id, tr("اتمسح."))
+            top_delete(chat_id, message_id, parts[2], tg_user)
+            return
     if data == "tools":
         answer_cb(cb_id)
         show_tools(chat_id, message_id, tg_user)

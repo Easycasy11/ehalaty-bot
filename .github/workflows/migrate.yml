@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - "sql/bot_extras.sql"
+      - "sql/bot_top.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -28,3 +29,4 @@ jobs:
           fi
           psql --version
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_extras.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_top.sql

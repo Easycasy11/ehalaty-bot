@@ -383,3 +383,32 @@ class PgStore:
         row = self._one("select public.bot_award_week(%s, %s, %s, %s) as ok",
                         (week, int(place), user_id, int(amount)))
         return bool(row and row["ok"])
+
+    # ---------- TOP: partner channels ----------
+    TOP_COLS = "id, title, handle, link, description, sort_order, hidden"
+
+    def top_channels(self, include_hidden=False):
+        where = "" if include_hidden else " where hidden = false"
+        return self._all("select %s from public.bot_top_channels%s order by sort_order, id"
+                         % (self.TOP_COLS, where))
+
+    def top_channel(self, channel_id):
+        return self._one("select %s from public.bot_top_channels where id = %%s" % self.TOP_COLS,
+                         (channel_id,))
+
+    def add_top_channel(self, title, handle, link, description, sort_order):
+        return self._one(
+            "insert into public.bot_top_channels (title, handle, link, description, sort_order)"
+            " values (%s, %s, %s, %s, %s) returning %s"
+            % ("%s, %s, %s, %s, %s", self.TOP_COLS),
+            (title, handle, link, description, int(sort_order)),
+        )
+
+    def set_top_channel_hidden(self, channel_id, hidden):
+        self._exec("update public.bot_top_channels set hidden = %s, updated_at = now() where id = %s",
+                   (bool(hidden), channel_id))
+        return self.top_channel(channel_id)
+
+    def delete_top_channel(self, channel_id):
+        self._exec("delete from public.bot_top_channels where id = %s", (channel_id,))
+        return True

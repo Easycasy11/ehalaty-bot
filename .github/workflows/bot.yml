@@ -5,8 +5,12 @@ on:
     - cron: "*/5 * * * *"
   workflow_dispatch:
 
+# The group name was moved off "ehalaty-bot" on 2026-12-16 because a cancelled
+# run left a stale concurrency entry under the old name, which kept every new
+# run in "waiting" forever. The Postgres advisory lock in worker.py still makes
+# sure only one worker polls, so overlapping runs are harmless.
 concurrency:
-  group: ehalaty-bot
+  group: ehalaty-bot-poll
   cancel-in-progress: false
 
 permissions:

@@ -48,6 +48,24 @@ def main():
         print("extra points needed to raise them to %s: %s" % (NEW_REWARD, extra))
         print("balance covers it:", (owner["points"] or 0) >= extra)
 
+    try:
+        poller = store._all(
+            "select a.pid, a.backend_start, now() - a.backend_start as age, a.state"
+            "  from pg_stat_activity a"
+            " where a.datname = current_database() and a.application_name = 'ehalaty-bot'"
+            " order by a.backend_start")
+    except Exception as exc:
+        poller = ["FAILED: %s" % exc]
+    print("\npoller sessions (application_name=ehalaty-bot):", poller)
+    try:
+        holders = store._all(
+            "select l.pid, a.backend_start from pg_locks l"
+            " join pg_stat_activity a on a.pid = l.pid"
+            " where l.locktype = 'advisory' and l.objid = 918273645 and l.granted")
+    except Exception as exc:
+        holders = ["FAILED: %s" % exc]
+    print("advisory lock holders:", holders)
+
     members = store._one("select count(*) as n from public.bot_links where telegram_id is not null")
     print("\nbot members:", members["n"])
     langs = store._all(

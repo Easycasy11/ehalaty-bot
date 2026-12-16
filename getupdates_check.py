@@ -25,12 +25,21 @@ def api(method, **params):
 
 
 def main():
+    # getWebhookInfo is passive: pending_update_count grows when nobody consumes
+    wstatus, wbody = api("getWebhookInfo")
+    info = wbody.get("result") or {}
+    print("getWebhookInfo status:", wstatus, "| url:", info.get("url") or "(none)",
+          "| pending:", info.get("pending_update_count"),
+          "| last_error:", info.get("last_error_message"))
+
     status, body = api("getUpdates", offset=-1, timeout=0, limit=1)
     ok = body.get("ok")
     err = body.get("description")
     result = body.get("result")
     print("getUpdates status:", status, "| ok:", ok, "| error:", err,
           "| updates returned:", len(result or []))
+    print("NOTE: this getUpdates call can itself displace a running long poll, so a 200 "
+          "is weak evidence; the pending_update_count above is the stronger signal.")
     if status == 409:
         print("VERDICT: a poller is alive right now (Telegram refuses a second getUpdates)")
     elif ok:

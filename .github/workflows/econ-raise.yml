@@ -1,0 +1,38 @@
+name: econ-raise
+
+# Raises the bot owner's active listings to 1000 points, keeping each listing's
+# people count as it is. Dry by default; apply=true moves the extra hold out of
+# the owner's balance in one transaction and prints the before/after.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "false = print the plan, true = change the rows"
+        required: true
+        default: "false"
+      new_reward:
+        description: "reward to set"
+        required: true
+        default: "1000"
+
+permissions:
+  contents: read
+
+jobs:
+  raise:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: raise
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          ECON_APPLY: ${{ inputs.apply }}
+          ECON_NEW_REWARD: ${{ inputs.new_reward }}
+        run: python3 econ_raise.py

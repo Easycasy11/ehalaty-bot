@@ -29,6 +29,12 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
         run: python3 counts.py
+      - name: economy read (read only)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+        run: python3 econ_read.py
       - name: probe
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

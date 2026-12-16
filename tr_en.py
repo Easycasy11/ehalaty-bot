@@ -409,4 +409,10 @@ EN = {
 
     "🙈 اخفِ: %s": "🙈 Hide: %s",
     "👁 اظهر: %s": "👁 Show: %s",
+    '👥 <b>خطوة 5 من 5 — عدد الأشخاص</b>\n\nاكتب عدد الأشخاص المطلوب (من %s لـ %s).\nالإجمالي اللي هيتخصم = العدد × %s + %s رسوم نشر.\nأقل إعلان = %s نقطة.': '👥 <b>Step 5 of 5 — how many people</b>\n\nSend the number of people you need (from %s to %s).\nTotal charged = the number × %s + %s publishing fee.\nThe cheapest listing = %s points.',
+    'اكتب رقم صحيح من %s لـ %s.': 'Send a valid number from %s to %s.',
+    'العدد لازم يكون بين %s و %s.': 'The number must be between %s and %s.',
+    '⚠️ <b>رصيدك مش كافي للنشر</b>\n\nأقل إعلان بيكلف <b>%s</b> نقطة (رسوم %s + أقل عدد %s × أقل مكافأة %s).\nالمتاح: <b>%s</b> نقطة.\n\nاعمل مهام عند أعضاء تانيين الأول، وبعدين ارجع انشر.': "⚠️ <b>Your balance is not enough to publish</b>\n\nThe cheapest listing costs <b>%s</b> points (fee %s + at least %s × minimum reward %s).\nAvailable: <b>%s</b> points.\n\nDo other members' tasks first, then come back to publish.",
+    'أقل عدد أشخاص في الإعلان %s.': 'The fewest people in a listing is %s.',
+    '⚠️ <b>رصيدك مش كافي</b>\n\nالمطلوب: <b>%s</b> نقطة (%s رسوم + %s × %s مكافأة)\nالمتاح: <b>%s</b> نقطة\n\nأقل عدد مسموح %s. لو محتاج أكثر، اعمل مهام عند أعضاء تانيين الأول وزوّد رصيدك.': "⚠️ <b>Not enough points</b>\n\nNeeded: <b>%s</b> points (%s fee + %s × %s reward)\nAvailable: <b>%s</b> points\n\nThe fewest allowed is %s. If you need more, do other members' tasks first to raise your balance.",
 }

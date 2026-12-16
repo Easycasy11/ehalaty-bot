@@ -82,6 +82,7 @@ class Store:
             "promo_reward": int(self.setting("promo_reward", 50) or 50),
             "referral_cap": int(self.setting("referral_cap", 0) or 0),
             "min_reward": int(self.setting("min_reward", 0) or 0),
+            "min_slots": int(self.setting("min_slots", 1) or 1),
             "auto_approve_hours": int(self.setting("auto_approve_hours", 24) or 24),
         }
 
@@ -164,10 +165,11 @@ class Store:
         rows = self._select("listings", {"id": "eq.%s" % listing_id, "select": self.LISTING_FIELDS})
         return rows[0] if rows else None
 
-    def create_listing(self, user_id, kind, title, ref, action, reward):
+    def create_listing(self, user_id, kind, title, ref, action, reward, slots=1):
         return self._rpc("bot_create_listing", {
             "p_user": user_id, "p_type": kind, "p_title": title,
             "p_ref": ref, "p_action": action, "p_reward": int(reward),
+            "p_slots": int(slots),
         })
 
     def my_listings(self, user_id):

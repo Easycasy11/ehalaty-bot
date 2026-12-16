@@ -29,7 +29,8 @@ TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 API = "https://api.telegram.org/bot%s/" % TOKEN
 SITE = os.environ.get("SITE_URL", "https://easy-cash-exchange.surge.sh").rstrip("/")
 PAGE = 5
-MAX_SLOTS = 1600
+MAX_SLOTS = 500  # matches the listings_slots_check constraint in the database (1..500)
+MIN_SLOTS_FALLBACK = 10
 
 
 def _make_store():
@@ -1430,15 +1431,17 @@ def start_new(chat_id, message_id, tg_user=None):
     profile = get_profile(chat_id, tg_user) if tg_user else None
     if profile:
         fresh = store.profile(profile["id"]) or profile
-        need = limits.get("publish_cost", 10) + limits.get("min_reward", 0)
+        min_slots = limits.get("min_slots", MIN_SLOTS_FALLBACK)
+        need = limits.get("publish_cost", 10) + limits.get("min_reward", 0) * min_slots
         have = int(fresh.get("points") or 0)
         if have < need:
             edit(chat_id, message_id,
                  tr("⚠️ <b>رصيدك مش كافي للنشر</b>\n\n"
-                 "أقل إعلان بيكلف <b>%s</b> نقطة (رسوم %s + أقل مكافأة %s).\n"
+                 "أقل إعلان بيكلف <b>%s</b> نقطة (رسوم %s + أقل عدد %s × أقل مكافأة %s).\n"
                  "المتاح: <b>%s</b> نقطة.\n\n"
                  "اعمل مهام عند أعضاء تانيين الأول، وبعدين ارجع انشر.")
-                 % (need, limits.get("publish_cost", 10), limits.get("min_reward", 0), have),
+                 % (need, limits.get("publish_cost", 10), min_slots,
+                    limits.get("min_reward", 0), have),
                  [[{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"}], back_row()])
             return
     SESSIONS[chat_id] = {"step": "kind"}
@@ -1519,7 +1522,7 @@ def handle_text(chat_id, text, tg_user):
             return
         session.update(step="reward", action=text[:200])
         min_reward = limits.get("min_reward", 0)
-        example = max(10, min_reward)
+        example = max(1, min_reward)
         send(chat_id, tr("💎 <b>خطوة 4 من 5 — المكافأة</b>\n\n"
                       "اكتب مكافأة الفرد بالنقاط (أقل حاجة %s، مثال: %s).\n"
                       "النشر بيكلف %s نقطة، والمكافأة بتتحجز من رصيدك بعدد الأشخاص.")
@@ -1530,27 +1533,33 @@ def handle_text(chat_id, text, tg_user):
         try:
             reward = int(text)
         except ValueError:
-            send(chat_id, tr("اكتب رقم صحيح، مثال: %s") % max(10, limits.get("min_reward", 0)))
+            send(chat_id, tr("اكتب رقم صحيح، مثال: %s") % max(1, limits.get("min_reward", 0)))
             return
         min_reward = limits.get("min_reward", 0)
         if reward < min_reward or reward > 100000:
             send(chat_id, tr("المكافأة لازم تكون بين %s و 100000 نقطة.") % min_reward)
             return
         session.update(step="slots", reward=reward)
+        min_slots = limits.get("min_slots", MIN_SLOTS_FALLBACK)
         send(chat_id, tr("👥 <b>خطوة 5 من 5 — عدد الأشخاص</b>\n\n"
-                      "اكتب عدد الأشخاص المطلوب (من 1 لـ %s).\n"
-                      "الإجمالي اللي هيتخصم = العدد × %s + %s رسوم نشر.")
-                      % (MAX_SLOTS, reward, limits.get("publish_cost", 10)), [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
+                      "اكتب عدد الأشخاص المطلوب (من %s لـ %s).\n"
+                      "الإجمالي اللي هيتخصم = العدد × %s + %s رسوم نشر.\n"
+                      "أقل إعلان = %s نقطة.")
+                      % (min_slots, MAX_SLOTS, reward, limits.get("publish_cost", 10),
+                         limits.get("publish_cost", 10) + reward * min_slots),
+             [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
         return
 
     if step == "slots":
         try:
             slots = int(text)
         except ValueError:
-            send(chat_id, tr("اكتب رقم صحيح من 1 لـ %s.") % MAX_SLOTS)
+            send(chat_id, tr("اكتب رقم صحيح من %s لـ %s.")
+                 % (limits.get("min_slots", MIN_SLOTS_FALLBACK), MAX_SLOTS))
             return
-        if slots < 1 or slots > MAX_SLOTS:
-            send(chat_id, tr("العدد لازم يكون بين 1 و %s.") % MAX_SLOTS)
+        min_slots = limits.get("min_slots", MIN_SLOTS_FALLBACK)
+        if slots < min_slots or slots > MAX_SLOTS:
+            send(chat_id, tr("العدد لازم يكون بين %s و %s.") % (min_slots, MAX_SLOTS))
             return
         reward = int(session.get("reward") or 0)
         cost = limits.get("publish_cost", 10)
@@ -1562,8 +1571,10 @@ def handle_text(chat_id, text, tg_user):
             send(chat_id, tr("⚠️ <b>رصيدك مش كافي</b>\n\n"
                           "المطلوب: <b>%s</b> نقطة (%s رسوم + %s × %s مكافأة)\n"
                           "المتاح: <b>%s</b> نقطة\n\n"
-                          "اكتب عدد أقل، أو اعمل مهام عند أعضاء تانيين الأول.")
-                          % (need, cost, slots, reward, have))
+                          "أقل عدد مسموح %s. لو محتاج أكثر، اعمل مهام عند أعضاء تانيين "
+                          "الأول وزوّد رصيدك.")
+                          % (need, cost, slots, reward, have,
+                             limits.get("min_slots", MIN_SLOTS_FALLBACK)))
             return
         create_listing(chat_id, tg_user, session, reward, slots)
         return
@@ -1587,6 +1598,8 @@ def create_listing(chat_id, tg_user, session, reward, slots=1):
                        (store.profile(profile["id"]) or profile).get("points", 0)))
         elif "reward below minimum" in msg:
             hint = tr("أقل مكافأة مسموحة للمهمة %s نقطة.") % limits.get("min_reward", 0)
+        elif "slots below minimum" in msg:
+            hint = tr("أقل عدد أشخاص في الإعلان %s.") % limits.get("min_slots", MIN_SLOTS_FALLBACK)
         elif "listing limit reached" in msg:
             hint = tr("وصلت للحد الأقصى من الإعلانات الشغالة. وقّف إعلان أو امسحه من «رصيدي».")
         elif "banned" in msg:
@@ -1601,6 +1614,10 @@ def create_listing(chat_id, tg_user, session, reward, slots=1):
     SESSIONS.pop(chat_id, None)
     fresh = store.profile(profile["id"]) or profile
     body = row[0] if isinstance(row, list) and row else row
+    # trust what the database stored, not what the session asked for
+    info = body if isinstance(body, dict) else {}
+    slots = int(info.get("slots_total") or slots)
+    reward = int(info.get("reward_points") or reward)
     cost = limits.get("publish_cost", 10)
     text = (tr("✅ <b>الإعلان اتنشر</b>\n\n"
             "%s %s\nالمكافأة: %s نقطة للفرد\nعدد الأشخاص: %s\n\n"

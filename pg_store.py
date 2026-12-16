@@ -71,6 +71,7 @@ class PgStore:
             "promo_reward": int(self.setting("promo_reward", 50) or 50),
             "referral_cap": int(self.setting("referral_cap", 0) or 0),
             "min_reward": int(self.setting("min_reward", 0) or 0),
+            "min_slots": int(self.setting("min_slots", 1) or 1),
             "auto_approve_hours": int(self.setting("auto_approve_hours", 24) or 24),
         }
 

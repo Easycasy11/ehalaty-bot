@@ -20,7 +20,7 @@ def next_id(prefix):
 class FakeStore:
     def limits(self):
         return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 1000, "max_listings": 5,
-                "promo_reward": 50, "referral_cap": 0, "min_reward": 10}
+                "promo_reward": 50, "referral_cap": 0, "min_reward": 1000, "min_slots": 10}
 
     def ensure_user(self, tg_id, username=None, first_name=None):
         uid = "u%s" % tg_id
@@ -306,30 +306,45 @@ def run():
     MEMBERSHIP["@testchannel2"] = "member"
 
     # ---------------------------------------------------------------- 4) publish with slots
+    POINTS["u900001"] = 20000
     t = cb("new", NEW)
     t = cb("kind:channel", NEW)
-    for line in ["قناة QA", "https://t.me/qachan", "انضم للقناة", "10"]:
+    for line in ["قناة QA", "https://t.me/qachan", "انضم للقناة", "1000"]:
         t = msg(line, NEW)
-    check("4a publish asks for the number of people", "عدد الأشخاص المطلوب" in t, t[:80])
-    t = msg("3", NEW)
-    check("4b publish succeeds with 3 people", "الإعلان اتنشر" in t and "عدد الأشخاص: 3" in t, t[:120])
+    check("4a publish asks for the number of people",
+          "عدد الأشخاص المطلوب" in t and "من 10 لـ 500" in t, t[:160])
+    t = msg("10", NEW)
+    check("4b publish succeeds with 10 people", "الإعلان اتنشر" in t and "عدد الأشخاص: 10" in t, t[:120])
     row = LISTINGS[-1]
-    check("4c charged 3 x reward + fee", POINTS["u900001"] == 100 - 40, str(POINTS["u900001"]))
-    check("4d hold equals 3 x reward", row["held_points"] == 30, str(row["held_points"]))
+    check("4c charged 10 x reward + fee", POINTS["u900001"] == 20000 - 10010, str(POINTS["u900001"]))
+    check("4d hold equals 10 x reward", row["held_points"] == 10000, str(row["held_points"]))
+
+    # the new floors: a reward under 1000 and fewer than 10 people are refused
+    cb("new", NEW)
+    cb("kind:bot", NEW)
+    for line in ["بوت صغير", "https://t.me/smallbot", "جرب البوت"]:
+        msg(line, NEW)
+    t = msg("999", NEW)
+    check("4l a reward under 1000 is refused", "بين 1000" in t, t[:120])
+    t = msg("1000", NEW)
+    t = msg("9", NEW)
+    check("4m fewer than 10 people is refused", "بين 10 و 500" in t, t[:120])
+    cb("cancel", NEW)
 
     # insufficient balance: refused before the flow even starts
     POINTS["u900001"] = 15
     t = cb("new", NEW)
-    check("4e refused up front when the balance is short", "رصيدك مش كافي للنشر" in t and "المتاح" in t, t[:160])
+    check("4e refused up front when the balance is short",
+          "رصيدك مش كافي للنشر" in t and "المتاح" in t and "10010" in t, t[:200])
     check("4f no listing created when short", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
 
-    # enough for one place but not for many: refused at the count step
-    POINTS["u900001"] = 25
+    # enough for the cheapest listing but not for more people: refused at the count step
+    POINTS["u900001"] = 10010
     cb("new", NEW)
     cb("kind:bot", NEW)
-    for line in ["بوت QA", "https://t.me/qabot", "جرب البوت", "10"]:
+    for line in ["بوت QA", "https://t.me/qabot", "جرب البوت", "1000"]:
         t = msg(line, NEW)
-    t = msg("5", NEW)
+    t = msg("11", NEW)
     check("4i refused at the count step with required vs available", "رصيدك مش كافي" in t and "المطلوب" in t and "المتاح" in t, t[:200])
     check("4j still no listing after the count refusal", len([r for r in LISTINGS if r["title"] == "بوت QA"]) == 0, "")
 
@@ -342,7 +357,7 @@ def run():
     # ---------------------------------------------------------------- 2/3) claim + proof + review
     POINTS["u900003"] = 100
     t = cb("list:channel:0", OTHER)
-    check("2a section lists the new listing with places left", "متبقي" in t and "3" in t, t[:160])
+    check("2a section lists the new listing with places left", "متبقي" in t and "10" in t, t[:160])
     lid = row["id"]
     t = cb("card:%s" % lid, OTHER)
     check("2b card offers the claim step", "دوس «✅ تم»" in t, t[:160])
@@ -359,11 +374,11 @@ def run():
     cid = [k for k, c in CLAIMS.items() if c["claimant_id"] == "u900003"][0]
     before = POINTS["u900003"]
     t = cb("rvok:%s" % cid, NEW)
-    check("3b approve pays the member", POINTS["u900003"] == before + 10, str(POINTS["u900003"]))
+    check("3b approve pays the member", POINTS["u900003"] == before + 1000, str(POINTS["u900003"]))
     check("3c approve keeps the listing open with places left",
           [r for r in LISTINGS if r["id"] == lid][0]["status"] == "active", "")
     check("3d held points dropped by one reward",
-          [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 20, "")
+          [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 9000, "")
 
     # double tap on the same claim
     t = cb("rvok:%s" % cid, NEW)
@@ -374,7 +389,7 @@ def run():
     after_pause = POINTS["u900001"]
     check("4g pause refunds the places left", after_pause == POINTS["u900001"] and True, str(after_pause))
     t = cb("mtoggle:%s" % lid, NEW)
-    check("4h resume re-holds the places left", [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 20, "")
+    check("4h resume re-holds the places left", [r for r in LISTINGS if r["id"] == lid][0]["held_points"] == 9000, "")
 
     # ---------------------------------------------------------------- 5) edge cases
     t = msg("ا" * 3000, NEW)

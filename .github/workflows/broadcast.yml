@@ -1,0 +1,40 @@
+name: broadcast
+
+# One short notice to every bot member, each in their own language.
+# Dry run by default: it prints the texts and the recipient counts and sends
+# nothing. Set dry_run=false to actually send. Re-running is safe: the log
+# table stops a member being messaged twice and skips anyone who blocked the bot.
+on:
+  workflow_dispatch:
+    inputs:
+      campaign:
+        description: "campaign name (log key)"
+        required: true
+        default: "economy-2026-12-16"
+      dry_run:
+        description: "true = print only, false = really send"
+        required: true
+        default: "true"
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: broadcast
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BROADCAST_CAMPAIGN: ${{ inputs.campaign }}
+          BROADCAST_DRY_RUN: ${{ inputs.dry_run }}
+          BROADCAST_RATE: "15"
+        run: python3 broadcast.py

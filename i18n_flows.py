@@ -48,6 +48,7 @@ def run_lang(code, owner_id, member_id):
     LANGUAGE.clear()
     bot.SESSIONS.clear()
     Q.POINTS.clear()
+    Q.POINTS["u%d" % owner_id] = 20000
     Q.LISTINGS.clear()
     Q.CLAIMS.clear()
     owner = {"id": owner_id, "username": "o%s" % code, "first_name": "O"}
@@ -60,9 +61,9 @@ def run_lang(code, owner_id, member_id):
     capture("[%s] 3. sections" % code, lambda: Q.cb("list:channel:0", owner))
     capture("[%s] 4. publish intro" % code, lambda: Q.cb("new", owner))
     capture("[%s] 5. choose type" % code, lambda: Q.cb("kind:channel", owner))
-    for line in ["QA %s channel" % code, "https://t.me/qa%s" % code, "Join and wait", "10"]:
+    for line in ["QA %s channel" % code, "https://t.me/qa%s" % code, "Join and wait", "1000"]:
         capture("[%s] 6. publish step -> %s" % (code, line[:12]), lambda line=line: Q.msg(line, owner))
-    capture("[%s] 7. slots step" % code, lambda: Q.msg("2", owner))
+    capture("[%s] 7. slots step" % code, lambda: Q.msg("10", owner))
 
     # the member takes the task, in their own language
     capture("[%s] 8. member first /start" % code, lambda: Q.msg("/start", member))

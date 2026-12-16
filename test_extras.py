@@ -14,6 +14,7 @@ SETTINGS = {"gate_enabled": 1, "contest_enabled": 1, "contest_bonus_1": 200,
             "contest_bonus_2": 100, "contest_bonus_3": 50, "contest_weekday": 4,
             "reminders_enabled": 1}
 KV = {}
+BALANCE = {}
 REMINDERS = []
 AWARDED = {}
 GROUPS = {}
@@ -35,11 +36,14 @@ class FakeStore:
         self.rate_fetches = 0
         self.ayah_fetches = 0
         self.deleted = []
+        self.fail_with = None
+        self.return_slots = None
 
     # settings / people
     def limits(self):
         return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 1000,
-                "max_listings": 5, "promo_reward": 50, "referral_cap": 0, "min_reward": 10}
+                "max_listings": 5, "promo_reward": 50, "referral_cap": 0,
+                "min_reward": 1000, "min_slots": 10}
 
     def setting(self, key, default=None):
         return SETTINGS.get(key, default)
@@ -52,11 +56,26 @@ class FakeStore:
 
     def ensure_user(self, tg_id, username=None, first_name=None):
         uid = {555001: "u1", 555002: "u2", 555003: "u3"}.get(tg_id, "u1")
-        return {"id": uid, "display_name": first_name or "عضو", "points": 100,
+        return {"id": uid, "display_name": first_name or "عضو", "points": BALANCE.get(uid, 100),
                 "invite_code": "FBA7FC77", "is_banned": False, "language": "ar"}
 
     def profile(self, user_id):
-        return {"id": user_id, "display_name": "عضو", "points": 100, "language": "ar"}
+        return {"id": user_id, "display_name": "عضو", "points": BALANCE.get(user_id, 100),
+                "language": "ar"}
+
+    def create_listing(self, user_id, kind, title, ref, action, reward, slots=1):
+        if self.fail_with:
+            raise bot.StoreError(self.fail_with)
+        slots = self.return_slots or slots
+        return [{"id": "new1", "title": title, "type": kind, "reward_points": reward,
+                 "slots_total": slots, "slots_taken": 0, "held_points": reward * slots,
+                 "status": "active", "owner_id": user_id}]
+
+    def refresh_chat(self, row):
+        return None
+
+    def set_chat_status(self, listing_id, chat_id=None, is_member=None, error=None):
+        return None
 
     def linked_profile(self, tg_id):
         return None
@@ -595,6 +614,86 @@ check("17t the English list keeps the same two-line cards",
 check("17u the same shape for groups and bots",
       bot.listing_block(dict(ROWS[0], type="group"), 0).startswith("👥 ")
       and bot.listing_block(dict(ROWS[0], type="bot"), 0).startswith("🤖 "))
+
+# ------------------------------------------------------- economy minimums (v2)
+check("19a the settings carry the new floors",
+      bot.limits.get("min_reward") == 1000 and bot.limits.get("min_slots") == 10, bot.limits)
+check("19b the bot cannot ask for more places than the database allows",
+      bot.MAX_SLOTS == 500, bot.MAX_SLOTS)
+
+BALANCE["u1"] = 10000
+start = len(OUT)
+cb("new", MEMBER)
+intro = "\n".join(texts(start))
+check("19c the publish intro names the cheapest listing", "10010" in intro, intro[:220])
+
+BALANCE["u1"] = 20000
+start = len(OUT)
+cb("new", MEMBER)
+cb("kind:channel", MEMBER)
+for line in ["قناة الاقتصاد", "https://t.me/econchan", "انضم واستنى", "500"]:
+    msg(line, MEMBER)
+check("19d a reward under 1000 is refused", "بين 1000" in texts(start)[-1], texts(start)[-1])
+msg("1000", MEMBER)
+slots_prompt = texts(start)[-1]
+check("19e the slots step shows the 10..500 range and the cheapest total",
+      "من 10 لـ 500" in slots_prompt and "10010" in slots_prompt, slots_prompt)
+msg("9", MEMBER)
+check("19f nine people is refused", "بين 10 و 500" in texts(start)[-1], texts(start)[-1])
+
+STORE.fail_with = "slots below minimum"
+msg("10", MEMBER)
+check("19g a database refusal names the people minimum",
+      "أقل عدد أشخاص في الإعلان 10" in "\n".join(texts(start)), texts(start)[-1])
+STORE.fail_with = None
+
+STORE.return_slots = 12
+start = len(OUT)
+cb("new", MEMBER)
+cb("kind:channel", MEMBER)
+for line in ["قناة تانية", "https://t.me/econchan2", "انضم واستنى", "1000"]:
+    msg(line, MEMBER)
+msg("10", MEMBER)
+confirm = "\n".join(texts(start))
+check("19h the confirmation shows what the database stored",
+      "عدد الأشخاص: 12" in confirm and "12 × 1000" in confirm, confirm[-260:])
+STORE.return_slots = None
+
+# ------------------------------------------------------- broadcast safety
+import broadcast as B
+
+
+class Resp:
+    def __init__(self, code, body=None):
+        self.status_code = code
+        self._body = body or {}
+        self.text = ""
+
+    def json(self):
+        return self._body
+
+
+calls = {"n": 0}
+
+
+def flaky_post(url, json=None, timeout=None):
+    calls["n"] += 1
+    if calls["n"] == 1:
+        return Resp(429, {"parameters": {"retry_after": 0}})
+    return Resp(200, {"ok": True})
+
+
+B.time.sleep = lambda seconds: None
+B.requests.post = flaky_post
+check("20a a 429 waits for retry_after and retries instead of dropping the member",
+      B.send_one(1, "x") == ("sent", None) and calls["n"] == 2, calls)
+B.requests.post = lambda *a, **k: Resp(403, {"description": "Forbidden: bot was blocked by the user"})
+check("20b a member who blocked the bot is marked blocked",
+      B.send_one(1, "x")[0] == "blocked")
+B.requests.post = lambda *a, **k: Resp(400, {"description": "Bad Request: chat not found"})
+check("20c a dead chat is marked blocked, not failed", B.send_one(1, "x")[0] == "blocked")
+check("20d the notice exists in the three languages and names the new floor",
+      set(B.TEXT) == {"ar", "en", "ru"} and all("1000" in t for t in B.TEXT.values()), list(B.TEXT))
 
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))

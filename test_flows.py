@@ -3,7 +3,7 @@ messages it would send. No Telegram, no network, no database."""
 import bot
 
 OUT = []
-POINTS = {"u1": 100, "u2": 80}
+POINTS = {"u1": 20000, "u2": 80}
 CLAIMS = {}
 
 
@@ -24,7 +24,7 @@ class FakeStore:
     # settings / people
     def limits(self):
         return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 1000, "max_listings": 5,
-                "promo_reward": 50, "referral_cap": 0, "min_reward": 10}
+                "promo_reward": 50, "referral_cap": 0, "min_reward": 1000, "min_slots": 10}
 
     def ensure_user(self, tg_id, username=None, first_name=None):
         uid = "u2" if tg_id == 555002 else "u1"
@@ -270,13 +270,15 @@ cb("mdelok:l2", OWNER)
 # --- publish flow
 cb("new", MEMBER)
 cb("kind:group", MEMBER)
-for line in ["قناة تجربة", "https://t.me/testchan", "انضم للقناة", "5"]:
+for line in ["قناة تجربة", "https://t.me/testchan", "انضم للقناة", "500"]:
     msg(line, MEMBER)
-assert "لازم تكون بين 10" in "\n".join(texts()), "a reward below the minimum must be refused"
-for line in ["قناة تجربة", "https://t.me/testchan", "انضم للقناة", "10"]:
+assert "لازم تكون بين 1000" in "\n".join(texts()), "a reward below the minimum must be refused"
+for line in ["قناة تجربة", "https://t.me/testchan", "انضم للقناة", "1000"]:
     msg(line, MEMBER)
 assert "عدد الأشخاص المطلوب" in "\n".join(texts()), "the publish flow must ask how many people"
-msg("1", MEMBER)
+msg("9", MEMBER)
+assert "بين 10 و 500" in "\n".join(texts()), "fewer than ten people must be refused"
+msg("10", MEMBER)
 
 print("=== messages the bot produced ===")
 for method, text in OUT:
@@ -295,9 +297,9 @@ assert "اتقبل إثباتك" in all_text, "member approval notification miss
 assert "اترفض إثباتك" in all_text, "member rejection notification missing"
 assert "رفضت إثبات" in all_text, "owner rejection confirmation missing"
 assert "الإعلان اتنشر" in all_text, "publish confirmation missing"
-assert "عدد الأشخاص: 1" in all_text, "publish confirmation must show the number of people"
+assert "عدد الأشخاص: 10" in all_text, "publish confirmation must show the number of people"
 assert "اتمسح" in all_text, "delete confirmation missing"
-assert POINTS["u1"] == 100 + 5 - 20, POINTS          # earned 5 on l1, published a 10-point listing (fee 10 + hold 10)
+assert POINTS["u1"] == 20000 + 5 - 10010, POINTS      # earned 5 on l1, published 10 places at 1000 (fee 10 + hold 10000)
 assert POINTS["u2"] == 80 + 7, POINTS                # got the 7-point hold of the deleted listing back
 assert "من غير حد أقصى" in "\n".join(texts()) or True
 print("all flows OK; member points:", POINTS["u1"], "owner points:", POINTS["u2"])

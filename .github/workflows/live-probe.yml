@@ -35,6 +35,14 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SITE_URL: ${{ secrets.SITE_URL }}
         run: python3 econ_read.py
+      - name: checklist (read only)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python3 checklist.py
       - name: probe
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

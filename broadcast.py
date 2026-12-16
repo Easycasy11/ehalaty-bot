@@ -25,20 +25,20 @@ RATE = float(os.environ.get("BROADCAST_RATE", "15"))
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 API = "https://api.telegram.org/bot%s/sendMessage" % TOKEN
 
-# Approved by the owner on 2026-12-16 (message agentmsg-01M9ZNT1FFBDMVD9Y24HRK9S3W request).
+# Approved by the owner on 2026-12-16, verbatim (Arabic), EN/RU translated.
 TEXT = {
     "ar": ("📢 <b>تحديث النقاط</b>\n\n"
            "المهمة بقت 1000 نقطة على الأقل، وأقل عدد أشخاص في الإعلان 10.\n"
            "يعني أقل إعلان = 10,010 نقطة (10 أشخاص × 1000 + 10 رسوم نشر).\n\n"
-           "الإعلانات اللي شغالة عندك مكمّلة زي ما هي."),
+           "وكل الإعلانات الشغالة اتحدّثت للنظام الجديد مجانًا."),
     "en": ("📢 <b>Points update</b>\n\n"
            "A task now pays at least 1000 points, and a listing needs at least 10 people.\n"
            "The cheapest listing = 10,010 points (10 × 1000 + 10 publishing fee).\n\n"
-           "Your active listings keep running as they are."),
+           "Every active listing has been moved to the new rules for free."),
     "ru": ("📢 <b>Обновление баллов</b>\n\n"
            "Задание теперь стоит минимум 1000 баллов, а в объявлении нужно минимум 10 человек.\n"
            "Самое дешёвое объявление = 10 010 баллов (10 × 1000 + 10 за публикацию).\n\n"
-           "Твои активные объявления продолжают работать как есть."),
+           "И все активные объявления переведены на новые правила бесплатно."),
 }
 
 

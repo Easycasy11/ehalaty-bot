@@ -45,6 +45,18 @@ def main():
              " where p.created_at >= now() - " + win, (hours,))
         show("  of those, already banned", "select count(*) as banned from public.profiles"
              " where created_at >= now() - " + win + " and is_banned", (hours,))
+        show("  of those, a test/sample account (name starts with sampleuser)",
+             "select count(*) as samples from public.profiles"
+             " where created_at >= now() - " + win + " and display_name ilike 'sampleuser%%'", (hours,))
+        show("  REAL members in that window (samples removed)",
+             "select count(*) as n,"
+             " count(*) filter (where r.invitee_id is not null) as via_referral,"
+             " count(*) filter (where r.invitee_id is null) as direct"
+             " from public.profiles p left join public.referrals r on r.invitee_id = p.id"
+             " where p.created_at >= now() - " + win + " and p.display_name not ilike 'sampleuser%%'", (hours,))
+    show("all sample accounts, whenever they were made",
+         "select count(*) as n, min(created_at) as earliest, max(created_at) as latest"
+         " from public.profiles where display_name ilike 'sampleuser%%'")
     show("newest 15 profiles", "select p.display_name, p.created_at,"
                                " (r.invitee_id is not null) as via_referral,"
                                " (b.user_id is not null) as on_telegram"

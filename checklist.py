@@ -258,6 +258,12 @@ except bot.TranslateLimit as exc:
     print("%-26s | LIMIT    | the provider's free allowance is used up" % "translate english to arabic")
 except Exception as exc:
     print("%-26s | FAIL     | %s" % ("translate english to arabic", exc))
+try:
+    carries = bool((os.environ.get("MYMEMORY_EMAIL") or "").strip())
+    print("%-26s | %s | the request carries a contact address (value never printed)" % (
+        "translate contact address", "OK      " if carries else "WARN    "))
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("translate contact address", exc))
 
 print("\ncommit on disk:", os.environ.get("GITHUB_SHA", "unknown"))
 

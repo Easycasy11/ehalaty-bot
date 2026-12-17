@@ -88,6 +88,12 @@ def sweep_forever():
         except Exception:
             log.exception("auto approve sweep crashed")
         try:
+            closed = bot.close_stale_claims_sweep()
+            if closed:
+                log.info("stale claim sweep: %s claim(s) closed on long-paused ads", closed)
+        except Exception:
+            log.exception("stale claim sweep crashed")
+        try:
             told_admin, told_customer = bot.promo_sweep()
             if told_admin or told_customer:
                 log.info("promo sweep: %s order(s) to the admin, %s decision(s) to customers",

@@ -354,6 +354,10 @@ class PgStore:
                    (user_id, city, float(lat), float(lon)))
         return True
 
+    # ---------- claims left on an ad that stayed paused ----------
+    def close_stale_paused_claims(self, days=None, limit=50):
+        return self._all("select * from public.close_stale_paused_claims(%s, %s)", (days, limit))
+
     # ---------- translate: the member's characters today ----------
     def translate_chars_today(self, user_id, day):
         row = self._one("select chars from public.bot_translate_usage"

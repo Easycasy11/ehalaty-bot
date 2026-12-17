@@ -18,6 +18,7 @@ on:
       - "sql/bot_starter_1000.sql"
       - "sql/bot_weather.sql"
       - "sql/bot_translate.sql"
+      - "sql/bot_stale_claims.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -50,3 +51,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_starter_1000.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_weather.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_translate.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_stale_claims.sql

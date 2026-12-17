@@ -2,6 +2,8 @@
 # Key = the Arabic text used in the code, value = the English text.
 # A missing key falls back to the Arabic, so a gap never shows an empty message.
 EN = {
+    "⏸️ <b>طلبك اتقفل</b>\n\nإعلان «%s» فضل موقوف %s يوم، فطلبك اتقفل. مفيش أي نقاط اتحركت. لو الإعلان رجع شغال، تقدر تقدم تاني.":
+        "⏸️ <b>Your claim is closed</b>\n\nThe ad «%s» stayed paused for %s days, so your claim was closed. No points moved. If the ad runs again, you can claim again.",
     "\n   ⏸️ الإعلان موقوف دلوقتي — الاستلام مش هيتم لحد ما صاحبه يرجّعه.":
         "\n   ⏸️ The ad is paused right now — the payout waits until its owner runs it again.",
     "\n   ⏸️ الإعلان موقوف — شغّله الأول عشان تقدر توافق.":

@@ -256,6 +256,22 @@ try:
         "claims on paused ads", "OK      " if good == len(rows) else "FAIL    ", len(rows), good))
 except Exception as exc:
     print("%-26s | FAIL     | %s" % ("claims on paused ads", exc))
+
+# the 14-day close exists and, right now, has nothing due to close
+try:
+    fn = bot.store._one(
+        "select 1 as ok from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
+        " where n.nspname = 'public' and p.proname = 'close_stale_paused_claims'", None)
+    due = bot.store._one(
+        "select count(*) as n from public.claims c join public.listings l on l.id = c.listing_id"
+        " where c.status = 'pending_review' and l.status = 'paused'"
+        " and l.updated_at <= now() - interval '14 days'", None)
+    n = int((due or {}).get("n") or 0)
+    print("%-26s | %s | function %s, %d claim(s) due to close today" % (
+        "stale paused claims", "OK      " if fn else "FAIL    ",
+        "present" if fn else "missing", n))
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("stale paused claims", exc))
 try:
     phrase = "الفاتورة اتأخرت أسبوع"
     source, target = bot.translate_pair(phrase)

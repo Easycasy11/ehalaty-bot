@@ -16,6 +16,7 @@ SETTINGS = {"gate_enabled": 1, "contest_enabled": 1, "contest_bonus_1": 200,
 KV = {}
 WEATHER = {}
 TRANSLATE = {}
+STALE_ROWS = []
 POSTED = {}
 NUDGE_ROWS = []
 NUDGED = set()
@@ -115,6 +116,10 @@ class FakeStore:
     def set_weather_place(self, user_id, city, lat, lon):
         WEATHER[user_id] = {"city": city, "lat": lat, "lon": lon}
         return True
+
+    # claims left on an ad that stayed paused
+    def close_stale_paused_claims(self, days=None, limit=50):
+        return list(STALE_ROWS)
 
     # translate: the characters used today
     def translate_chars_today(self, user_id, day):
@@ -1108,6 +1113,29 @@ check("28l the translation tool moves no points", dict(BALANCE) == _before_point
 
 TRANSLATE.clear()
 bot.TRANSLATE_CACHE.clear()
+
+# --------------------------------------- claims left on a long-paused ad
+STALE_ROWS.clear()
+STALE_ROWS.append({"claim_id": "c-stale", "claimant_id": "u1", "listing_id": "l-stale",
+                   "title": "قناة قديمة", "paused_days": 15})
+bot.STALE_CLAIM_SWEEP["day"] = None
+_before_points = dict(BALANCE)
+_mark = len(OUT)
+_closed = bot.close_stale_claims_sweep(today="2026-12-17")
+_body = "\n".join(texts(_mark))
+check("30a a claim on an ad paused two weeks is closed with a message to the claimant",
+      _closed == 1 and "اتقفل" in _body and "15" in _body and "قناة قديمة" in _body,
+      (_closed, _body[:220]))
+check("30b closing it moves no points", dict(BALANCE) == _before_points, BALANCE)
+check("30c the sweep runs once a day, not on every loop",
+      bot.close_stale_claims_sweep(today="2026-12-17") == 0, "")
+STALE_ROWS.clear()
+check("30d the next day it runs again", bot.close_stale_claims_sweep(today="2026-12-18") == 0, "")
+STALE_ROWS.append({"claim_id": "c2", "claimant_id": "u2", "listing_id": "l2",
+                   "title": "قناة تانية", "paused_days": 20})
+check("30e and it picks up a claim that became due since", bot.close_stale_claims_sweep(today="2026-12-19") == 1, "")
+STALE_ROWS.clear()
+bot.STALE_CLAIM_SWEEP["day"] = None
 
 # ------------------------------------------- the daily channel post and the nudge
 import datetime as _datetime

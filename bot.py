@@ -261,6 +261,39 @@ def auto_approve_sweep():
     return len(rows or [])
 
 
+STALE_CLAIM_SWEEP = {"day": None}
+
+
+def close_stale_claims_sweep(today=None):
+    """Close claims left on an ad that has stayed paused for the setting's days.
+
+    The database picks them and rejects each one through the same wrapper the
+    owner's own X button uses, so the slot is freed the same way and no points
+    move. This only tells the claimant why their claim is gone. Once a day, and
+    the query itself only ever sees claims that are still pending on a paused ad,
+    so a second run closes nothing.
+    """
+    day = today or today_key()
+    if STALE_CLAIM_SWEEP["day"] == day:
+        return 0
+    days = int(limits.get("stale_paused_claim_days") or 14)
+    try:
+        rows = store.close_stale_paused_claims(days=days, limit=50)
+    except StoreError as exc:
+        log.error("close_stale_paused_claims failed: %s", exc)
+        return 0
+    STALE_CLAIM_SWEEP["day"] = day
+    for row in rows or []:
+        log.info("stale claim closed: claim %s on listing %s, paused %s day(s)",
+                 row.get("claim_id"), row.get("listing_id"), row.get("paused_days"))
+        notify(row.get("claimant_id"),
+               tr("\u23f8\ufe0f <b>طلبك اتقفل</b>\n\n"
+                  "إعلان «%s» فضل موقوف %s يوم، فطلبك اتقفل. مفيش أي نقاط اتحركت. "
+                  "لو الإعلان رجع شغال، تقدر تقدم تاني.") % (html.escape(row.get("title") or ""),
+                                                             _num(row.get("paused_days") or days)))
+    return len(rows or [])
+
+
 def check_listing_members(listing):
     """For one listing the bot polices: charge members who left, and return how many."""
     lid = listing.get("listing_id") or listing.get("id")

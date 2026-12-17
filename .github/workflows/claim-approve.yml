@@ -1,0 +1,38 @@
+name: claim-approve
+
+# Support tool: approve the claims named on the command line, and only those,
+# then send each claimant the bot's own acceptance message.
+on:
+  workflow_dispatch:
+    inputs:
+      claim_ids:
+        description: "Claim ids, comma separated"
+        required: true
+      confirm:
+        description: "Set to yes to approve and notify; anything else only shows the state"
+        required: false
+        default: "no"
+
+permissions:
+  contents: read
+
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: approve
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CLAIM_IDS: ${{ github.event.inputs.claim_ids }}
+          CONFIRM: ${{ github.event.inputs.confirm == 'yes' && '1' || '0' }}
+        run: python approve_claims.py

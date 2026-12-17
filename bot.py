@@ -868,6 +868,15 @@ def claim_received_keyboard():
     return [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}], back_row()]
 
 
+def claim_accepted_text(title, reward):
+    """The notice a member gets when the owner approves their proof."""
+    return tr("🎉 <b>اتقبل إثباتك</b> على «%s»\n\nاتضاف لرصيدك <b>%s نقطة</b>.") % (title, reward)
+
+
+def claim_accepted_keyboard():
+    return [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}]]
+
+
 def notify(user_id, text, keyboard=None, photo=None):
     """Send to a member's Telegram and log the outcome, so a miss is never silent."""
     if not user_id:
@@ -1194,8 +1203,8 @@ def review(chat_id, message_id, claim_id, tg_user, approve):
          % (name, title, reward, fresh.get("points", 0)),
          [[{"text": tr("📥 المستني"), "callback_data": "inbox"}, {"text": tr("🔙 رصيدي"), "callback_data": "balance"}]])
     notify(claim["claimant_id"],
-           tr("🎉 <b>اتقبل إثباتك</b> على «%s»\n\nاتضاف لرصيدك <b>%s نقطة</b>.") % (title, reward),
-           [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}]])
+           claim_accepted_text(title, reward),
+           claim_accepted_keyboard())
 
 
 def show_my_claims(chat_id, message_id, tg_user):

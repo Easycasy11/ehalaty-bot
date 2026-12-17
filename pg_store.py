@@ -342,6 +342,35 @@ class PgStore:
         row = self._one("select public.report_member_left(%s, null, 'auto') as a", (claim_id,))
         return row["a"] if row else 0
 
+    # ---------- growth: the daily post and the two-day nudge ----------
+    def account_counts(self):
+        return self._one("select * from public.bot_account_counts()")
+
+    def channel_posted(self, day):
+        return bool(self._one("select 1 from public.bot_channel_posts where post_date = %s", (day,)))
+
+    def record_channel_post(self, day, kind, chat_id=None, message_id=None):
+        self._exec("insert into public.bot_channel_posts (post_date, kind, chat_id, message_id)"
+                   " values (%s, %s, %s, %s) on conflict (post_date) do nothing",
+                   (day, kind, chat_id, message_id))
+
+    def nudge_candidates(self, hours_from=48, hours_to=72, limit=50):
+        """Members who joined in that window, invited nobody, and were never nudged."""
+        return self._all(
+            "select p.id, p.display_name, p.invite_code, p.language"
+            " from public.profiles p join public.bot_links b on b.user_id = p.id"
+            " where not p.is_test and not p.is_banned"
+            " and p.created_at <= now() - (%s || ' hours')::interval"
+            " and p.created_at > now() - (%s || ' hours')::interval"
+            " and not exists (select 1 from public.referrals r where r.inviter_id = p.id)"
+            " and not exists (select 1 from public.bot_nudges n where n.user_id = p.id)"
+            " order by p.created_at limit %s",
+            (str(hours_from), str(hours_to), int(limit)))
+
+    def mark_nudged(self, user_id):
+        self._exec("insert into public.bot_nudges (user_id) values (%s)"
+                   " on conflict (user_id) do nothing", (user_id,))
+
     # ---------- referrals ----------
     def invite_link(self, code):
         """The bot's own deep link, so a referral is credited inside Telegram."""

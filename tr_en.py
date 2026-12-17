@@ -433,4 +433,26 @@ EN = {
     'مش قادر أقرا أرقام النجوم دلوقتي.': "I can't read the Stars numbers right now.",
     '🪙 <b>مبيعات النجوم</b>\n\nعدد العمليات: <b>%s</b>\nإجمالي النجوم: <b>%s</b>\nإجمالي النقاط: <b>%s</b>\nعدد المشترين: <b>%s</b>\nآخر عملية: %s': '🪙 <b>Stars sales</b>\n\nPurchases: <b>%s</b>\nStars collected: <b>%s</b>\nPoints credited: <b>%s</b>\nBuyers: <b>%s</b>\nLast purchase: %s',
     'الأمر ده للمسؤول بس.': 'This command is for the admin only.',
+
+    # growth posts and member messages
+    "%s. %s":
+        "%s. %s",
+    "%s. %s — <b>%s</b> عضو":
+        "%s. %s — <b>%s</b> members",
+    "الترتيب من عدد أعضاء القناة الحقيقي.":
+        "Ranked by the channel's real member count.",
+    "🏆 <b>TOP القنوات</b>":
+        "🏆 <b>TOP channels</b>",
+    "🏆 <b>مسابقة الأسبوع</b>\n\nمسابقة بين أعضاء البوت على أعلى نقاط.\n\nالتفاصيل والأرقام هتتعلن هنا.\n\n%s":
+        "🏆 <b>Weekly contest</b>\n\nA contest between the bot's members for the most points.\n\nThe details and the numbers will be announced here.\n\n%s",
+    "👋 <b>لسه محدش سجّل من لينكك</b>\n\nانت معانا بقالك يومين. لينك الإحالة بتاعك:\n\n<code>%s</code>\n\nكل واحد يسجّل من اللينك ده = <b>%s نقطة</b> ليك.":
+        "👋 <b>Nobody has joined from your link yet</b>\n\nYou have been with us for two days. Your invite link:\n\n<code>%s</code>\n\nEveryone who signs up from it = <b>%s points</b> for you.",
+    "💡 <b>نصيحة سريعة</b>\n\nلينك الإحالة بتاعك جوه البوت: «💰 رصيدي» ← «🔗 لينك الإحالة».\n\nكل واحد يسجّل من لينكك = <b>%s نقطة</b> ليك.\n\nابعت اللينك لحد النهارده، ولحد تاني بكره.\n\n%s":
+        "💡 <b>A quick tip</b>\n\nYour invite link lives in the bot: «💰 My balance» ← «🔗 Invite link».\n\nEveryone who signs up from your link = <b>%s points</b> for you.\n\nSend it to one person today, and to another tomorrow.\n\n%s",
+    "📌 <b>انشر قناتك عندنا</b>\n\nعلى بوت إحالاتي تنشر قناتك أو جروبك أو بوتك، والأعضاء يعملوا المهمة وياخدوا نقاط.\n\n• أقل إعلان: <b>%s</b> أشخاص\n• كل شخص: <b>%s</b> نقطة\n\nيعني أقل إعلان = <b>%s</b> نقطة.\n\n%s":
+        "📌 <b>Publish your channel with us</b>\n\nOn the Ehalaty bot you publish your channel, group or bot, and members do the task and earn points.\n\n• Smallest listing: <b>%s</b> people\n• Each person: <b>%s</b> points\n\nSo the smallest listing = <b>%s</b> points.\n\n%s",
+    "📤 <b>شارك البوت</b>\n\nالرسالة دي جاهزة، ابعتها لأصحابك زي ما هي:\n\n«جرّب بوت إحالاتي: انشر قناتك أو جروبك، واعمل مهام غيرك واجمع نقاط.\nسجّل من اللينك ده: %s»\n\nكل واحد يسجّل من اللينك ده تاخد <b>%s نقطة</b>.":
+        "📤 <b>Share the bot</b>\n\nThis message is ready, send it to your friends as it is:\n\n«Try the Ehalaty bot: publish your channel or group, do other members' tasks and collect points.\nSign up from this link: %s»\n\nEveryone who signs up from it earns you <b>%s points</b>.",
+    "📤 شارك البوت":
+        "📤 Share the bot",
 }

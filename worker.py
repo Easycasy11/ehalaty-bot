@@ -45,6 +45,7 @@ def hold_lock():
 
 SWEEP_EVERY_MINUTES = 30
 REMINDER_EVERY_SECONDS = 30
+GROWTH_EVERY_SECONDS = 60
 
 
 def reminders_forever():
@@ -56,6 +57,25 @@ def reminders_forever():
         except Exception:
             log.exception("reminder sweep crashed")
         time.sleep(REMINDER_EVERY_SECONDS)
+
+
+def growth_forever():
+    """The daily channel post and the two-day nudge, checked every minute."""
+    import bot
+    while True:
+        try:
+            message_id = bot.daily_post_sweep()
+            if message_id:
+                log.info("daily post landed: message_id=%s", message_id)
+        except Exception:
+            log.exception("daily post crashed")
+        try:
+            told = bot.nudge_sweep()
+            if told:
+                log.info("nudge sweep: %s member(s)", told)
+        except Exception:
+            log.exception("nudge sweep crashed")
+        time.sleep(GROWTH_EVERY_SECONDS)
 
 
 def sweep_forever():
@@ -98,6 +118,7 @@ def main():
     import bot
     threading.Thread(target=sweep_forever, daemon=True).start()
     threading.Thread(target=reminders_forever, daemon=True).start()
+    threading.Thread(target=growth_forever, daemon=True).start()
     bot.main()
 
 

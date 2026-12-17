@@ -495,6 +495,7 @@ def main_menu():
         [{"text": tr("💰 رصيدي"), "callback_data": "balance"},
          {"text": tr("🔗 لينك الإحالة"), "callback_data": "invite"}],
         [{"text": tr("🪙 شراء نقاط"), "callback_data": "buy"}],
+        [{"text": tr("📤 شارك البوت"), "callback_data": "share_bot"}],
         [{"text": tr("🧰 أدوات"), "callback_data": "tools"},
          {"text": tr("⏰ تذكير"), "callback_data": "remind"}],
         [{"text": tr("🌐 الموقع"), "url": SITE},
@@ -2552,6 +2553,212 @@ def contest_sweep():
     return paid
 
 
+# ---------------------------------------------------------------- growth posts
+# The owner's channel gets one short post a day at 20:00 Cairo, and a member who
+# has invited nobody gets one nudge two days after joining. Both stay silent
+# until the copy is approved: the switches are app_settings rows
+# (autopost_enabled, nudge_enabled), so turning them on needs no deploy.
+GROWTH_KINDS = ("offer", "tip", "top")
+POST_FOOTER = "@EhalatyaiBot"
+
+
+def growth_on(key):
+    try:
+        return int(store.setting(key, 0) or 0) == 1
+    except Exception:
+        return False
+
+
+def autopost_channel():
+    try:
+        return store.setting_text("autopost_channel") or "@Easycash26"
+    except Exception:
+        return "@Easycash26"
+
+
+def real_members():
+    """Members who are not test accounts, straight from the database."""
+    try:
+        row = store.account_counts() or {}
+        return int(row.get("real_members") or 0)
+    except Exception as exc:
+        log.warning("real member count failed: %s", exc)
+        return None
+
+
+def offer_post_text():
+    slots = int(limits.get("min_slots", 10) or 10)
+    reward = int(limits.get("min_reward", 1000) or 1000)
+    fee = int(limits.get("publish_cost", 10) or 10)
+    return tr("📌 <b>انشر قناتك عندنا</b>\n\n"
+              "على بوت إحالاتي تنشر قناتك أو جروبك أو بوتك، والأعضاء يعملوا المهمة وياخدوا نقاط.\n\n"
+              "• أقل إعلان: <b>%s</b> أشخاص\n"
+              "• كل شخص: <b>%s</b> نقطة\n\n"
+              "يعني أقل إعلان = <b>%s</b> نقطة.\n\n%s") % (
+        _num(slots), _num(reward), _num(slots * reward + fee), POST_FOOTER)
+
+
+def tip_post_text():
+    return tr("💡 <b>نصيحة سريعة</b>\n\n"
+              "لينك الإحالة بتاعك جوه البوت: «💰 رصيدي» ← «🔗 لينك الإحالة».\n\n"
+              "كل واحد يسجّل من لينكك = <b>%s نقطة</b> ليك.\n\n"
+              "ابعت اللينك لحد النهارده، ولحد تاني بكره.\n\n%s") % (
+        _num(limits.get("referral_bonus", 0)), POST_FOOTER)
+
+
+def top_post_text(rows, counts):
+    lines = [tr("🏆 <b>TOP القنوات</b>"), ""]
+    for place, row in enumerate(rows, 1):
+        who = html.escape(row.get("title") or row.get("handle") or "")
+        count = counts.get(row.get("id"))
+        if isinstance(count, int):
+            lines.append(tr("%s. %s — <b>%s</b> عضو") % (place, who, _num(count)))
+        else:
+            lines.append(tr("%s. %s") % (place, who))
+    lines.append("")
+    lines.append(tr("الترتيب من عدد أعضاء القناة الحقيقي."))
+    lines.append("")
+    lines.append(POST_FOOTER)
+    return "\n".join(lines)
+
+
+def contest_post_text():
+    """The contest reminder. Unused until the reward numbers are approved."""
+    return tr("🏆 <b>مسابقة الأسبوع</b>\n\n"
+              "مسابقة بين أعضاء البوت على أعلى نقاط.\n\n"
+              "التفاصيل والأرقام هتتعلن هنا.\n\n%s") % POST_FOOTER
+
+
+def daily_post_kind(day):
+    return GROWTH_KINDS[day.toordinal() % len(GROWTH_KINDS)]
+
+
+def daily_post_sweep(now=None, force=False):
+    """One post a day on the owner's channel. Returns the Telegram message id."""
+    if not force and not growth_on("autopost_enabled"):
+        return None
+    now = now or local_now()
+    if not force and now.hour < 20:
+        return None
+    day = now.date()
+    try:
+        if not force and store.channel_posted(day):
+            return None
+    except Exception as exc:
+        log.warning("daily post: could not read today's record: %s", exc)
+    handle = autopost_channel()
+    kind = daily_post_kind(day)
+    if kind == "offer":
+        text = offer_post_text()
+    elif kind == "tip":
+        text = tip_post_text()
+    else:
+        try:
+            rows = (store.top_channels() or [])[:3]
+        except Exception as exc:
+            log.warning("daily post: top_channels failed: %s", exc)
+            rows = []
+        if rows:
+            text = top_post_text(rows, {r.get("id"): top_member_count(r) for r in rows})
+        else:
+            kind, text = "tip", tip_post_text()
+    chat = call("getChat", chat_id=handle) or {}
+    target = chat.get("id") or handle
+    sent = send_growth_post(target, kind, text)
+    if not sent:
+        log.warning("daily post: %s refused the post", handle)
+        return None
+    message_id = sent.get("message_id") if isinstance(sent, dict) else None
+    log.info("daily post %s to %s: message_id=%s", kind, handle, message_id)
+    try:
+        store.record_channel_post(day, kind, target if isinstance(target, int) else None, message_id)
+    except Exception as exc:
+        log.warning("daily post: could not record it: %s", exc)
+    return message_id
+
+
+def growth_image(kind):
+    """The file_id Telegram gave us when this image was uploaded once."""
+    try:
+        stored = store.kv_get("growth_images") or {}
+    except Exception:
+        return None
+    return (stored or {}).get(kind)
+
+
+def send_growth_post(chat_id, kind, text):
+    """Photo + caption when the image is uploaded, plain text otherwise."""
+    file_id = growth_image(kind)
+    if file_id:
+        return send_photo(chat_id, file_id, text)
+    log.info("daily post: no image uploaded for %s yet, sending text only", kind)
+    return send(chat_id, text)
+
+
+def share_url(link):
+    return "https://t.me/share/url?url=%s&text=%s" % (
+        quote(link, safe=""), quote(tr("انضم لبوت إحالاتي وسجّل من اللينك ده"), safe=""))
+
+
+def share_bot_text(profile):
+    link = store.invite_link(profile.get("invite_code"))
+    return tr("📤 <b>شارك البوت</b>\n\n"
+              "الرسالة دي جاهزة، ابعتها لأصحابك زي ما هي:\n\n"
+              "«جرّب بوت إحالاتي: انشر قناتك أو جروبك، واعمل مهام غيرك واجمع نقاط.\n"
+              "سجّل من اللينك ده: %s»\n\n"
+              "كل واحد يسجّل من اللينك ده تاخد <b>%s نقطة</b>.") % (
+        html.escape(link), _num(limits.get("referral_bonus", 0)))
+
+
+def show_share(chat_id, message_id, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    link = store.invite_link(profile.get("invite_code"))
+    edit(chat_id, message_id, share_bot_text(profile),
+         [[{"text": tr("📤 شارك اللينك"), "url": share_url(link)}], back_row()])
+
+
+def nudge_text(link):
+    return tr("👋 <b>لسه محدش سجّل من لينكك</b>\n\n"
+              "انت معانا بقالك يومين. لينك الإحالة بتاعك:\n\n<code>%s</code>\n\n"
+              "كل واحد يسجّل من اللينك ده = <b>%s نقطة</b> ليك.") % (
+        html.escape(link), _num(limits.get("referral_bonus", 0)))
+
+
+def nudge_keyboard(link):
+    return [[{"text": tr("📤 شارك اللينك"), "url": share_url(link)}], back_row()]
+
+
+def nudge_sweep(limit=50):
+    """One nudge per member, two days after joining, only if they invited nobody."""
+    if not growth_on("nudge_enabled"):
+        return 0
+    try:
+        rows = store.nudge_candidates(48, 72, limit)
+    except Exception as exc:
+        log.warning("nudge: could not read candidates: %s", exc)
+        return 0
+    sent = 0
+    for row in rows:
+        link = store.invite_link(row.get("invite_code"))
+        previous = current_lang()
+        set_lang(row.get("language"))
+        delivered = notify(row["id"], nudge_text(link), nudge_keyboard(link))
+        set_lang(previous)
+        if not delivered:
+            continue
+        try:
+            store.mark_nudged(row["id"])
+        except Exception as exc:
+            log.warning("nudge: could not record %s: %s", row["id"], exc)
+        sent += 1
+        time.sleep(0.1)
+    if sent:
+        log.info("nudge sweep: %s member(s) told about their link", sent)
+    return sent
+
+
 # ------------------------------------------------------------ group protection
 # Anti-link and the welcome message, per group and off until a group admin turns
 # it on with /protect on or /welcome on. A group with no settings row keeps the
@@ -2987,6 +3194,10 @@ def on_callback(cb):
     if data == "buy":
         answer_cb(cb_id)
         show_stars_shop(chat_id, message_id, tg_user)
+        return
+    if data == "share_bot":
+        answer_cb(cb_id)
+        show_share(chat_id, message_id, tg_user)
         return
     if head == "buy":
         answer_cb(cb_id)

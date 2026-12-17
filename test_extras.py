@@ -14,6 +14,9 @@ SETTINGS = {"gate_enabled": 1, "contest_enabled": 1, "contest_bonus_1": 200,
             "contest_bonus_2": 100, "contest_bonus_3": 50, "contest_weekday": 4,
             "reminders_enabled": 1}
 KV = {}
+POSTED = {}
+NUDGE_ROWS = []
+NUDGED = set()
 BALANCE = {}
 PAID = set()
 STARS = {"stars": 0, "points": 0}
@@ -102,6 +105,28 @@ class FakeStore:
 
     def telegram_id_for(self, user_id):
         return PEOPLE.get(user_id)
+
+    # growth: the daily post and the nudge
+    def invite_link(self, code):
+        return "https://t.me/EhalatyaiBot?start=%s" % (code or "CODE")
+
+    def account_counts(self):
+        return {"profiles_total": 484, "real_members": 413, "test_accounts": 71,
+                "real_bot_members": 405, "test_bot_members": 0}
+
+    def channel_posted(self, day):
+        return day in POSTED
+
+    def record_channel_post(self, day, kind, chat_id=None, message_id=None):
+        POSTED[day] = {"kind": kind, "chat_id": chat_id, "message_id": message_id}
+        return True
+
+    def nudge_candidates(self, hours_from=48, hours_to=72, limit=50):
+        return [dict(r) for r in NUDGE_ROWS if r["id"] not in NUDGED][:limit]
+
+    def mark_nudged(self, user_id):
+        NUDGED.add(user_id)
+        return True
 
     # key/value
     def kv_get(self, key):
@@ -805,6 +830,84 @@ start = len(OUT)
 msg("/stars", MEMBER)
 check("21l a member cannot read the sales totals", "للمسؤول بس" in "\n".join(texts(start)),
       texts(start)[-1][:120])
+
+# ------------------------------------------- the daily channel post and the nudge
+import datetime as _datetime
+POSTED.clear()
+SETTINGS.pop("autopost_enabled", None)
+SETTINGS.pop("nudge_enabled", None)
+check("26a nothing is posted while the switch is off",
+      bot.daily_post_sweep(now=_datetime.datetime(2026, 12, 17, 20, 0)) is None and not POSTED, POSTED)
+
+SETTINGS["autopost_enabled"] = 1
+check("26b before 20:00 nothing goes out",
+      bot.daily_post_sweep(now=_datetime.datetime(2026, 12, 17, 19, 0)) is None and not POSTED, POSTED)
+
+if not TOP_ROWS:
+    TOP_ROWS.append({"id": 91, "title": "قناة الشراكة", "handle": "@partner9",
+                     "link": "https://t.me/partner9", "description": "", "sort_order": 1,
+                     "hidden": False})
+_mark = len(OUT)
+_mid = bot.daily_post_sweep(now=_datetime.datetime(2026, 12, 17, 20, 0))
+_body = "\n".join(t for _m, t in OUT[_mark:])
+check("26c at 20:00 it posts once and records the day",
+      bool(_mid) and _datetime.date(2026, 12, 17) in POSTED, (POSTED, OUT[_mark:]))
+check("26d a second run the same day posts nothing",
+      bot.daily_post_sweep(now=_datetime.datetime(2026, 12, 17, 21, 0)) is None, POSTED)
+
+_kind = POSTED[_datetime.date(2026, 12, 17)]["kind"]
+check("26e the kind follows the day, and today's is one of the three",
+      _kind == bot.daily_post_kind(_datetime.date(2026, 12, 17)) and _kind in bot.GROWTH_KINDS, _kind)
+check("26f consecutive days rotate",
+      len({bot.daily_post_kind(_datetime.date(2026, 12, d)) for d in (17, 18, 19)}) == 3,
+      [bot.daily_post_kind(_datetime.date(2026, 12, d)) for d in (17, 18, 19)])
+
+_offer = bot.offer_post_text()
+check("26g the offer post carries the real limits, not made-up numbers",
+      "10" in _offer and "1,000" in _offer and "10,010" in _offer and bot.POST_FOOTER in _offer, _offer)
+_tip = bot.tip_post_text()
+check("26h the tip post carries the real referral bonus and the bot handle",
+      "1,000" in _tip and bot.POST_FOOTER in _tip, _tip)
+_rows = [{"id": 1, "title": "قناة الشراكة", "handle": "@partner", "link": "https://t.me/partner"}]
+TOP_COUNT["value"] = 4321
+_top = bot.top_post_text(_rows, {1: 4321})
+check("26i the TOP post shows the real subscriber count",
+      "4,321" in _top and "قناة الشراكة" in _top and bot.POST_FOOTER in _top, _top)
+
+KV["growth_images"] = {"tip": "FILEID-TIP"}
+_mark = len(OUT)
+bot.send_growth_post("@Easycash26", "tip", "نص")
+check("26j a post goes out as the image with the text when the image is known",
+      any(m == "sendPhoto" for m, _t in OUT[_mark:]), OUT[_mark:])
+KV.pop("growth_images", None)
+
+SETTINGS["nudge_enabled"] = 0
+NUDGE_ROWS[:] = [{"id": "u1", "display_name": "عضو", "invite_code": "ABC123", "language": "ar"}]
+NUDGED.clear()
+check("26k no nudge while the switch is off", bot.nudge_sweep() == 0, NUDGED)
+SETTINGS["nudge_enabled"] = 1
+_mark = len(OUT)
+_first = bot.nudge_sweep()
+_body = "\n".join(t for _m, t in OUT[_mark:])
+check("26l one nudge goes out with the member's own link",
+      _first == 1 and "ABC123" in _body, (_first, _body[:200]))
+check("26m and it is never sent again", bot.nudge_sweep() == 0, NUDGED)
+check("26n the nudge names the real bonus and the link",
+      "1,000" in bot.nudge_text("https://t.me/EhalatyaiBot?start=ABC123"), bot.nudge_text("x"))
+
+_mark = len(OUT)
+cb("share_bot", MEMBER)
+_body = "\n".join(t for _m, t in OUT[_mark:])
+check("26o the share button shows the member their own link",
+      "FBA7FC77" in _body or "start=" in _body, _body[:250])
+check("26p and offers a Telegram share button",
+      any("t.me/share/url" in (b.get("url") or "") for row in last_keys() for b in row), last_keys())
+
+POSTED.clear()
+SETTINGS.pop("autopost_enabled", None)
+SETTINGS.pop("nudge_enabled", None)
+NUDGE_ROWS.clear()
+NUDGED.clear()
 
 # ------------------------------- a test account is a normal member to the bot
 # Marking the seeded sampleuser profiles is_test must never reach the bot's own

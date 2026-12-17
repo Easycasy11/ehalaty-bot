@@ -202,8 +202,8 @@ try:
         place = places[0]
         reading = bot.fetch_weather(place["lat"], place["lon"])
         screen = bot.weather_text(place, reading)
-        line = screen.replace("\n", " / ").replace("<b>", "").replace("</b>", "")
-        print("%-26s | OK       | %s" % ("weather outside Egypt", line[:150]))
+        flat = screen.replace("\n", " / ").replace("<b>", "").replace("</b>", "")
+        print("%-26s | OK       | %s" % ("weather outside Egypt", flat[:150]))
     else:
         print("%-26s | FAIL     | the geocoder found nothing for دبي" % "weather outside Egypt")
 except Exception as exc:
@@ -212,8 +212,8 @@ try:
     asyut = bot.WEATHER_AT[bot.WEATHER_DEFAULT]
     reading = bot.fetch_weather(asyut[0], asyut[1])
     screen = bot.weather_text({"label": bot.WEATHER_DEFAULT, "lat": asyut[0], "lon": asyut[1]}, reading)
-    line = screen.replace("\n", " / ").replace("<b>", "").replace("</b>", "")
-    print("%-26s | OK       | %s" % ("weather default city", line[:150]))
+    flat = screen.replace("\n", " / ").replace("<b>", "").replace("</b>", "")
+    print("%-26s | OK       | %s" % ("weather default city", flat[:150]))
 except Exception as exc:
     print("%-26s | FAIL     | %s" % ("weather default city", exc))
 try:

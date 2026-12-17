@@ -55,11 +55,12 @@ def main():
         print("  ", dict(row))
     print("== functions whose source mentions a starter balance")
     for row in all_rows(
-            "select p.oid::regprocedure::text as fn from pg_proc p"
-            " join pg_namespace n on n.oid = p.pronamespace"
+            "select p.oid::regprocedure::text as fn, pg_get_functiondef(p.oid) as source"
+            " from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
             " where n.nspname not in ('pg_catalog', 'information_schema')"
-            " and p.prosrc ilike '%starter%' order by 1"):
-        print("  ", dict(row))
+            " and p.prosrc ilike %s order by 1", ("%starter%",)):
+        print("=====", row["fn"])
+        print(row["source"])
 
     before = fingerprint()
     print("== every profile before:", before)

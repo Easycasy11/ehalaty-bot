@@ -272,6 +272,27 @@ try:
         "present" if fn else "missing", n))
 except Exception as exc:
     print("%-26s | FAIL     | %s" % ("stale paused claims", exc))
+
+# the short member numbers: assigned, unique, and what the admin screen shows
+try:
+    row = bot.store._one(
+        "select count(*) as members, count(distinct member_code) as codes,"
+        " min(member_code) as first_code, max(member_code) as last_code"
+        " from public.profiles", None)
+    same = (row or {}).get("members") == (row or {}).get("codes")
+    print("%-26s | %s | %s member(s), %s number(s), %s..%s" % (
+        "member numbers", "OK      " if same and (row or {}).get("members") else "FAIL    ",
+        (row or {}).get("members"), (row or {}).get("codes"),
+        (row or {}).get("first_code"), (row or {}).get("last_code")))
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("member numbers", exc))
+try:
+    rows = bot.store.members_page(offset=0, limit=3)
+    for r in rows or []:
+        print("%-26s | OK       | %s | %s | %s points" % (
+            "admin list row", r.get("member_code"), (r.get("display_name") or "")[:24], r.get("points")))
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("admin list row", exc))
 try:
     phrase = "الفاتورة اتأخرت أسبوع"
     source, target = bot.translate_pair(phrase)

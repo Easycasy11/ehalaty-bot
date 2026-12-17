@@ -2,6 +2,30 @@
 # Key = the Arabic text used in the code, value = the English text.
 # A missing key falls back to the Arabic, so a gap never shows an empty message.
 EN = {
+    "ابعت كلمة أو جملة عايز تترجمها.":
+        "Send a word or a sentence you want translated.",
+    "الترجمة مش متاحة دلوقتي — جرّب تاني بعد شوية.":
+        "Translation is not available right now — try again in a little while.",
+    "النص طويل. ابعت جملة قصيرة لحد %s حرف.":
+        "That text is too long. Send a short sentence of up to %s characters.",
+    "حد الترجمة المجاني خلص النهارده. هيرجع يشتغل بكرة.":
+        "The free translation allowance for today is used up. It works again tomorrow.",
+    "وصلت لحد الترجمة النهارده. الترجمة هترجع تشتغل بكرة.":
+        "You have reached today's translation limit. Translation works again tomorrow.",
+    "✍️ <b>اكتب النص</b>\n\nجملة قصيرة لحد %s حرف.":
+        "✍️ <b>Send the text</b>\n\nA short sentence, up to %s characters.",
+    "✍️ ابعت النص":
+        "✍️ Send the text",
+    "🌐 <b>الترجمة</b>\n\n<b>%s</b>\n\n<i>الأصل:</i> %s\n\nمن MyMemory — مجاني.":
+        "🌐 <b>Translation</b>\n\n<b>%s</b>\n\n<i>Original:</i> %s\n\nFrom MyMemory — free.",
+    "🌐 <b>ترجمة</b>\n\nاكتب كلمة أو جملة قصيرة وأنا أترجمها.\nالعربي بيتترجم إنجليزي، والإنجليزي بيتترجم عربي.\n\nفاضل لك <b>%s</b> حرف النهارده. مجانية ومفيش نقاط.":
+        "🌐 <b>Translation</b>\n\nType a word or a short sentence and I translate it.\nArabic becomes English, English becomes Arabic.\n\nYou have <b>%s</b> characters left today. Free, no points.",
+    "🌐 ترجمة":
+        "🌐 Translate",
+    "🔄 ترجمة تانية":
+        "🔄 Translate something else",
+    "🧰 <b>أدوات يومية</b>\n\nكلها مجانية، مفيش أي تكلفة شهرية:\n📖 آية اليوم\n💵 سعر الدولار مقابل الجنيه\n🔳 QR code لأي لينك أو نص\n🧮 حاسبة سريعة\n🌤️ الطقس في أي مدينة\n🌐 ترجمة عربي/إنجليزي\n⏰ تذكير شخصي":
+        "🧰 <b>Daily tools</b>\n\nAll free, nothing monthly:\n📖 Verse of the day\n💵 Dollar price in pounds\n🔳 QR code for any link or text\n🧮 Quick calculator\n🌤️ Weather in any city\n🌐 Arabic/English translation\n⏰ Personal reminder",
     "⏰ صاحب الإعلان عنده ٢٤ ساعة يراجع، وبعدها بيتوافق تلقائي.":
         "⏰ The owner has 24 hours to review; after that it is approved automatically.",
     "قناة": "Channel",

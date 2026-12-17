@@ -1735,6 +1735,9 @@ def handle_text(chat_id, text, tg_user):
     if step == "weather_city":
         handle_weather_text(chat_id, tg_user, text)
         return
+    if step == "translate":
+        handle_translate_text(chat_id, tg_user, text)
+        return
 
     if step == "title":
         if len(text) < 2:
@@ -2132,13 +2135,15 @@ def show_tools(chat_id, message_id, tg_user):
                "🔳 QR code لأي لينك أو نص\n"
                "🧮 حاسبة سريعة\n"
                "🌤️ الطقس في أي مدينة\n"
+               "🌐 ترجمة عربي/إنجليزي\n"
                "⏰ تذكير شخصي"))
     kb = [[{"text": tr("📖 آية اليوم"), "callback_data": "tool:ayah"},
            {"text": tr("💵 سعر الدولار"), "callback_data": "tool:rate"}],
           [{"text": tr("🔳 QR code"), "callback_data": "tool:qr"},
            {"text": tr("🧮 حاسبة"), "callback_data": "tool:calc"}],
           [{"text": tr("🌤️ الطقس"), "callback_data": "tool:weather"},
-           {"text": tr("⏰ تذكيراتي"), "callback_data": "reminders"}],
+           {"text": tr("🌐 ترجمة"), "callback_data": "tool:translate"}],
+          [{"text": tr("⏰ تذكيراتي"), "callback_data": "reminders"}],
           back_row()]
     if message_id:
         edit(chat_id, message_id, text, kb)
@@ -2422,6 +2427,131 @@ def pick_weather_place(chat_id, message_id, index, tg_user):
     save_weather_place(chat_id, message_id, place, tg_user)
 
 
+# ------------------------------------------------------------- translation tool
+# MyMemory's public endpoint: no key, no signup, and a published daily allowance
+# counted in characters (5,000 a day per address without a contact email, 50,000
+# with one). One request takes at most 500 bytes, so a member sends a short
+# phrase. The bot keeps its own per-member daily cap so one person cannot spend
+# the whole allowance, and it never shows a translation it did not receive.
+TRANSLATE_DAILY_CHARS = 500      # per member, per day
+TRANSLATE_MAX_CHARS = 180        # short phrase, comfortably inside 500 bytes
+TRANSLATE_CACHE = {}
+TRANSLATE_TTL_SECONDS = 6 * 3600
+
+
+class TranslateLimit(Exception):
+    """The provider's own free allowance is used up until tomorrow."""
+
+
+def looks_arabic(text):
+    arabic = sum(1 for ch in text if "\u0600" <= ch <= "\u06ff")
+    latin = sum(1 for ch in text if ch.isascii() and ch.isalpha())
+    return arabic > 0 and arabic >= latin
+
+
+def translate_pair(text):
+    """Arabic goes to English; anything else goes to Arabic."""
+    return ("ar", "en") if looks_arabic(text) else ("en", "ar")
+
+
+def mymemory_translate(text, source, target):
+    params = {"q": text, "langpair": "%s|%s" % (source, target)}
+    email = (os.environ.get("MYMEMORY_EMAIL") or "").strip()
+    if email:
+        params["de"] = email
+    response = requests.get("https://api.mymemory.translated.net/get",
+                            params=params, timeout=15)
+    data = response.json() or {}
+    out = ((data.get("responseData") or {}).get("translatedText") or "").strip()
+    if "MYMEMORY WARNING" in out.upper():
+        raise TranslateLimit(out)
+    if str(data.get("responseStatus")) != "200" or not out:
+        raise ValueError("mymemory said %s: %s" % (data.get("responseStatus"),
+                                                   data.get("responseDetails")))
+    return html.unescape(out)
+
+
+def translate_used_today(profile):
+    try:
+        return int(store.translate_chars_today(profile["id"], today_key()) or 0)
+    except Exception as exc:
+        log.warning("translate: could not read today's usage: %s", exc)
+        return 0
+
+
+def show_translate(chat_id, message_id, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    left = max(0, TRANSLATE_DAILY_CHARS - translate_used_today(profile))
+    edit(chat_id, message_id,
+         tr("🌐 <b>ترجمة</b>\n\n"
+            "اكتب كلمة أو جملة قصيرة وأنا أترجمها.\n"
+            "العربي بيتترجم إنجليزي، والإنجليزي بيتترجم عربي.\n\n"
+            "فاضل لك <b>%s</b> حرف النهارده. مجانية ومفيش نقاط.") % _num(left),
+         [[{"text": tr("✍️ ابعت النص"), "callback_data": "trn:type"}], back_row()])
+
+
+def ask_translate_text(chat_id, message_id, tg_user):
+    SESSIONS[chat_id] = {"step": "translate"}
+    edit(chat_id, message_id,
+         tr("✍️ <b>اكتب النص</b>\n\nجملة قصيرة لحد %s حرف.") % _num(TRANSLATE_MAX_CHARS),
+         [[{"text": tr("إلغاء"), "callback_data": "tool:translate"}], back_row()])
+
+
+def handle_translate_text(chat_id, tg_user, text):
+    """One short phrase in, one translation out, or a plain reason it is not there."""
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    SESSIONS.pop(chat_id, None)
+    phrase = (text or "").strip()
+    if len(phrase) < 2:
+        send(chat_id, tr("ابعت كلمة أو جملة عايز تترجمها."),
+             [[{"text": tr("✍️ ابعت النص"), "callback_data": "trn:type"}], back_row()])
+        return
+    if len(phrase) > TRANSLATE_MAX_CHARS:
+        send(chat_id, tr("النص طويل. ابعت جملة قصيرة لحد %s حرف.")
+             % _num(TRANSLATE_MAX_CHARS),
+             [[{"text": tr("✍️ ابعت النص"), "callback_data": "trn:type"}], back_row()])
+        return
+    left = TRANSLATE_DAILY_CHARS - translate_used_today(profile)
+    if left < len(phrase):
+        send(chat_id, tr("وصلت لحد الترجمة النهارده. الترجمة هترجع تشتغل بكرة."),
+             [[{"text": tr("🏠 القائمة"), "callback_data": "menu"}], back_row()])
+        return
+    source, target = translate_pair(phrase)
+    key = (phrase, source, target)
+    cached = TRANSLATE_CACHE.get(key)
+    if cached and time.time() - cached[0] < TRANSLATE_TTL_SECONDS:
+        send_translation(chat_id, phrase, cached[1])
+        return
+    try:
+        out = mymemory_translate(phrase, source, target)
+    except TranslateLimit as exc:
+        log.warning("translate: the provider's free allowance is used up: %s", exc)
+        send(chat_id, tr("حد الترجمة المجاني خلص النهارده. هيرجع يشتغل بكرة."),
+             [[{"text": tr("🏠 القائمة"), "callback_data": "menu"}], back_row()])
+        return
+    except Exception as exc:
+        log.warning("translate: the provider failed: %s", exc)
+        send(chat_id, tr("الترجمة مش متاحة دلوقتي — جرّب تاني بعد شوية."),
+             [[{"text": tr("🔄 جرّب تاني"), "callback_data": "trn:type"}], back_row()])
+        return
+    TRANSLATE_CACHE[key] = (time.time(), out)
+    try:
+        store.add_translate_chars(profile["id"], today_key(), len(phrase))
+    except Exception as exc:
+        log.warning("translate: could not record today's usage: %s", exc)
+    send_translation(chat_id, phrase, out)
+
+
+def send_translation(chat_id, phrase, out):
+    send(chat_id, tr("🌐 <b>الترجمة</b>\n\n<b>%s</b>\n\n<i>الأصل:</i> %s\n\n"
+                     "من MyMemory — مجاني.") % (html.escape(out), html.escape(phrase)),
+         [[{"text": tr("🔄 ترجمة تانية"), "callback_data": "trn:type"}], back_row()])
+
+
 def tool_screen(chat_id, message_id, which, tg_user):
     if which == "ayah":
         row = ayah_of_day()
@@ -2435,6 +2565,9 @@ def tool_screen(chat_id, message_id, which, tg_user):
         return
     if which == "weather":
         show_weather(chat_id, message_id, tg_user)
+        return
+    if which == "translate":
+        show_translate(chat_id, message_id, tg_user)
         return
     if which == "rate":
         data = usd_egp()
@@ -3526,6 +3659,13 @@ def on_callback(cb):
             ask_weather_city(chat_id, message_id, tg_user)
         else:
             set_weather_city(chat_id, message_id, pick, tg_user)
+        return
+    if head == "trn":
+        answer_cb(cb_id)
+        if (parts[1] if len(parts) > 1 else "") == "type":
+            ask_translate_text(chat_id, message_id, tg_user)
+        else:
+            show_translate(chat_id, message_id, tg_user)
         return
     if head == "wgeo":
         answer_cb(cb_id)

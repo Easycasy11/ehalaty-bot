@@ -354,6 +354,20 @@ class PgStore:
                    (user_id, city, float(lat), float(lon)))
         return True
 
+    # ---------- translate: the member's characters today ----------
+    def translate_chars_today(self, user_id, day):
+        row = self._one("select chars from public.bot_translate_usage"
+                        " where user_id = %s and used_on = %s", (user_id, day))
+        return int(row["chars"]) if row else 0
+
+    def add_translate_chars(self, user_id, day, chars):
+        self._exec("insert into public.bot_translate_usage (user_id, used_on, chars)"
+                   " values (%s, %s, %s)"
+                   " on conflict (user_id, used_on) do update"
+                   " set chars = public.bot_translate_usage.chars + excluded.chars",
+                   (user_id, day, int(chars)))
+        return True
+
     # ---------- growth: the daily post and the two-day nudge ----------
     def account_counts(self):
         return self._one("select * from public.bot_account_counts()")

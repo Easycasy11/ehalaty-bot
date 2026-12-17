@@ -15,6 +15,7 @@ SETTINGS = {"gate_enabled": 1, "contest_enabled": 1, "contest_bonus_1": 200,
             "reminders_enabled": 1}
 KV = {}
 WEATHER = {}
+TRANSLATE = {}
 POSTED = {}
 NUDGE_ROWS = []
 NUDGED = set()
@@ -113,6 +114,14 @@ class FakeStore:
 
     def set_weather_place(self, user_id, city, lat, lon):
         WEATHER[user_id] = {"city": city, "lat": lat, "lon": lon}
+        return True
+
+    # translate: the characters used today
+    def translate_chars_today(self, user_id, day):
+        return TRANSLATE.get((user_id, day), 0)
+
+    def add_translate_chars(self, user_id, day, chars):
+        TRANSLATE[(user_id, day)] = TRANSLATE.get((user_id, day), 0) + int(chars)
         return True
 
     # growth: the daily post and the nudge
@@ -989,6 +998,116 @@ check("27o places that share a name never become two identical buttons",
 
 WEATHER.clear()
 bot.WEATHER_CACHE.clear()
+
+# ------------------------------------------------------------------- translate
+TR = {"mode": "ok", "calls": []}
+
+
+def fake_translate(text, source, target):
+    TR["calls"].append((text, source, target))
+    if TR["mode"] == "limit":
+        raise bot.TranslateLimit("MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY")
+    if TR["mode"] == "down":
+        raise ValueError("mymemory is down")
+    if target == "en":
+        return "Hello. I want to book a room for tomorrow."
+    return "أين أقرب صيدلية؟"
+
+
+bot.mymemory_translate = fake_translate
+bot.TRANSLATE_CACHE.clear()
+TRANSLATE.clear()
+TR["mode"] = "ok"
+TR["calls"].clear()
+
+_mark = len(OUT)
+cb("tools", MEMBER)
+check("28a the tools screen offers the translation button",
+      any((b.get("callback_data") or "") == "tool:translate"
+          for row in last_keys() for b in row), last_keys())
+
+_mark = len(OUT)
+cb("tool:translate", MEMBER)
+_body = "\n".join(texts(_mark))
+check("28b the entry screen says how much is left today and costs nothing",
+      bot._num(bot.TRANSLATE_DAILY_CHARS) in _body and "مجانية" in _body, _body[:300])
+
+_mark = len(OUT)
+cb("trn:type", MEMBER)
+ask = "\n".join(texts(_mark))
+check("28c it asks for a short phrase",
+      "اكتب النص" in ask and str(bot.TRANSLATE_MAX_CHARS) in ask, ask[:200])
+
+_mark = len(OUT)
+msg("السلام عليكم، عايز أحجز غرفة بكرة", MEMBER)
+_body = "\n".join(texts(_mark))
+check("28d an Arabic phrase comes back in English, with the original kept",
+      "Hello. I want to book a room for tomorrow." in _body and "الأصل:" in _body
+      and TR["calls"][-1][1:] == ("ar", "en"), (TR["calls"], _body[:300]))
+
+cb("trn:type", MEMBER)
+_mark = len(OUT)
+msg("Where is the nearest pharmacy?", MEMBER)
+_body = "\n".join(texts(_mark))
+check("28e an English phrase comes back in Arabic",
+      "أين أقرب صيدلية؟" in _body and TR["calls"][-1][1:] == ("en", "ar"),
+      (TR["calls"], _body[:300]))
+
+_used = TRANSLATE.get(("u1", bot.today_key()), 0)
+check("28f the characters sent are counted against today",
+      _used == len("السلام عليكم، عايز أحجز غرفة بكرة") + len("Where is the nearest pharmacy?"), _used)
+
+_calls_before = len(TR["calls"])
+cb("trn:type", MEMBER)
+_mark = len(OUT)
+msg("السلام عليكم، عايز أحجز غرفة بكرة", MEMBER)
+check("28g the same phrase again is answered from the cache, no second call",
+      len(TR["calls"]) == _calls_before and "Hello. I want to book" in "\n".join(texts(_mark)),
+      len(TR["calls"]))
+
+_calls_before = len(TR["calls"])
+cb("trn:type", MEMBER)
+_mark = len(OUT)
+msg("ك" * (bot.TRANSLATE_MAX_CHARS + 1), MEMBER)
+_body = "\n".join(texts(_mark))
+check("28h a phrase longer than the cap is refused before any call",
+      "النص طويل" in _body and len(TR["calls"]) == _calls_before, (len(TR["calls"]), _body[:200]))
+
+TRANSLATE[("u1", bot.today_key())] = bot.TRANSLATE_DAILY_CHARS
+_calls_before = len(TR["calls"])
+cb("trn:type", MEMBER)
+_mark = len(OUT)
+msg("جملة جديدة للترجمة", MEMBER)
+_body = "\n".join(texts(_mark))
+check("28i when the member's allowance is gone it says tomorrow, and calls nobody",
+      "بكرة" in _body and len(TR["calls"]) == _calls_before, (len(TR["calls"]), _body[:200]))
+
+TRANSLATE.clear()
+TR["mode"] = "limit"
+cb("trn:type", MEMBER)
+_mark = len(OUT)
+msg("الفاتورة اتأخرت أسبوع", MEMBER)
+_body = "\n".join(texts(_mark))
+check("28j when the provider's allowance is gone the member hears tomorrow, not a raw error",
+      "بكرة" in _body and "MYMEMORY" not in _body and "429" not in _body, _body[:250])
+
+TR["mode"] = "down"
+cb("trn:type", MEMBER)
+_mark = len(OUT)
+msg("الفاتورة اتأخرت أسبوع", MEMBER)
+_body = "\n".join(texts(_mark))
+check("28k when the provider is down it says not available and shows no translation",
+      "مش متاحة" in _body and "Hello. I want to book" not in _body, _body[:250])
+
+TR["mode"] = "ok"
+_before_points = dict(BALANCE)
+cb("trn:type", MEMBER)
+_mark = len(OUT)
+msg("الفاتورة اتأخرت أسبوع", MEMBER)
+check("28l the translation tool moves no points", dict(BALANCE) == _before_points, BALANCE)
+
+TRANSLATE.clear()
+bot.TRANSLATE_CACHE.clear()
 
 # ------------------------------------------- the daily channel post and the nudge
 import datetime as _datetime

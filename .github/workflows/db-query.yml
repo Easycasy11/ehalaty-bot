@@ -1,0 +1,33 @@
+name: db-query
+
+# Read-only support: run one SELECT against the bot's database and print it.
+# The script refuses anything that is not a single select/with statement.
+on:
+  workflow_dispatch:
+    inputs:
+      sql:
+        description: "One SELECT statement"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: query
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          SQL: ${{ github.event.inputs.sql }}
+        run: python3 db_query.py

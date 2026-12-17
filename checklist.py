@@ -231,6 +231,34 @@ try:
 except Exception as exc:
     print("%-26s | FAIL     | %s" % ("weather button in tools", exc))
 
+# --------------------------------------------------------------- translate tool
+try:
+    import inspect
+    source = inspect.getsource(bot.show_tools)
+    has_translate = "tool:translate" in source
+    print("%-26s | %s | the tools screen offers the translation button" % (
+        "translate button in tools", "OK      " if has_translate else "FAIL    "))
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("translate button in tools", exc))
+try:
+    phrase = "الفاتورة اتأخرت أسبوع"
+    source, target = bot.translate_pair(phrase)
+    out = bot.mymemory_translate(phrase, source, target)
+    print("%-26s | OK       | %s -> %s: %s" % ("translate arabic to english", source, target, out[:120]))
+except bot.TranslateLimit as exc:
+    print("%-26s | LIMIT    | the provider's free allowance is used up" % "translate arabic to english")
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("translate arabic to english", exc))
+try:
+    phrase = "Where is the nearest pharmacy?"
+    source, target = bot.translate_pair(phrase)
+    out = bot.mymemory_translate(phrase, source, target)
+    print("%-26s | OK       | %s -> %s: %s" % ("translate english to arabic", source, target, out[:120]))
+except bot.TranslateLimit as exc:
+    print("%-26s | LIMIT    | the provider's free allowance is used up" % "translate english to arabic")
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("translate english to arabic", exc))
+
 print("\ncommit on disk:", os.environ.get("GITHUB_SHA", "unknown"))
 
 

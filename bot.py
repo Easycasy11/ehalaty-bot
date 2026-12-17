@@ -853,11 +853,19 @@ def submit_proof(chat_id, tg_user, text, photo_file_id=None):
         SESSIONS.pop(chat_id, None)
         return True
     SESSIONS.pop(chat_id, None)
-    send(chat_id, tr("✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. "
-                  "ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتتحول لك."),
-         [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}], back_row()])
+    send(chat_id, claim_received_text(), claim_received_keyboard())
     notify_new_claim(claim, profile)
     return True
+
+
+def claim_received_text():
+    """The confirmation a member gets the moment their proof is stored."""
+    return tr("✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. "
+              "ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتتحول لك.")
+
+
+def claim_received_keyboard():
+    return [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}], back_row()]
 
 
 def notify(user_id, text, keyboard=None, photo=None):

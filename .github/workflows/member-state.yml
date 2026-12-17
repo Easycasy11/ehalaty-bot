@@ -1,0 +1,47 @@
+name: member-state
+
+# Support tool: look at one member by their Telegram id, and only when asked
+# explicitly, re-send the bot's own proof-received confirmation to them.
+on:
+  workflow_dispatch:
+    inputs:
+      tg_id:
+        description: "Telegram user id"
+        required: true
+      send_confirmation:
+        description: "Re-send the bot's standard proof-received confirmation (yes/no)"
+        required: false
+        default: "no"
+
+permissions:
+  contents: read
+
+jobs:
+  state:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: state
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          TG_ID: ${{ github.event.inputs.tg_id }}
+        run: python member_state.py
+      - name: confirmation
+        if: ${{ github.event.inputs.send_confirmation == 'yes' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          TG_ID: ${{ github.event.inputs.tg_id }}
+          SEND_CONFIRMATION: "1"
+        run: python resend_confirmation.py

@@ -55,6 +55,12 @@ def main():
                            " order by created_at desc limit 5"),
         ("listings owned", "select id, title, status, reward_points, slots_taken, slots_total"
                            " from public.listings where owner_id = %s order by created_at desc limit 10"),
+        ("claims on listings owned",
+         "select c.id, c.status, c.created_at, l.title, l.status as listing_status,"
+         " l.reward_points, p.display_name as claimant"
+         " from public.claims c join public.listings l on l.id = c.listing_id"
+         " join public.profiles p on p.id = c.claimant_id"
+         " where l.owner_id = %s order by c.created_at desc limit 10"),
     ):
         try:
             show(title, store._all(sql, (profile["id"],)))

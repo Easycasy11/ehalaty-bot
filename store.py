@@ -210,7 +210,7 @@ class Store:
         rows = self._select("claims", {
             "id": "eq.%s" % claim_id,
             "select": "id,listing_id,claimant_id,status,left_reported_at,clawback_points,"
-                      "listings(owner_id,title,reward_points),profiles(display_name)",
+                      "listings(owner_id,title,reward_points,status),profiles(display_name)",
         })
         if not rows:
             return None
@@ -218,7 +218,8 @@ class Store:
         lst = r.pop("listings", None) or {}
         prof = r.pop("profiles", None) or {}
         r.update(owner_id=lst.get("owner_id"), title=lst.get("title"),
-                 reward_points=lst.get("reward_points"), display_name=prof.get("display_name"))
+                 reward_points=lst.get("reward_points"), listing_status=lst.get("status"),
+                 display_name=prof.get("display_name"))
         return r
 
     def report_left(self, claim_id, reporter_id):
@@ -355,26 +356,27 @@ class Store:
             return []
         rows = self._select("claims", {
             "listing_id": "in.(%s)" % ",".join(ids), "status": "eq.pending_review",
-            "select": "id,listing_id,proof_text,created_at,profiles(display_name),listings(title,reward_points)",
+            "select": "id,listing_id,proof_text,created_at,profiles(display_name),listings(title,reward_points,status)",
             "order": "created_at.asc", "limit": str(limit)})
         out = []
         for r in rows or []:
             lst = r.pop("listings", None) or {}
             prof = r.pop("profiles", None) or {}
             r.update(title=lst.get("title"), reward_points=lst.get("reward_points"),
-                     display_name=prof.get("display_name"))
+                     listing_status=lst.get("status"), display_name=prof.get("display_name"))
             out.append(r)
         return out
 
     def my_claims(self, user_id, limit=20):
         rows = self._select("claims", {
             "claimant_id": "eq.%s" % user_id,
-            "select": "id,status,proof_text,created_at,reviewed_at,listings(title,reward_points,type)",
+            "select": "id,status,proof_text,created_at,reviewed_at,listings(title,reward_points,type,status)",
             "order": "created_at.desc", "limit": str(limit)})
         out = []
         for r in rows or []:
             lst = r.pop("listings", None) or {}
-            r.update(title=lst.get("title"), reward_points=lst.get("reward_points"), type=lst.get("type"))
+            r.update(title=lst.get("title"), reward_points=lst.get("reward_points"),
+                     type=lst.get("type"), listing_status=lst.get("status"))
             out.append(r)
         return out
 

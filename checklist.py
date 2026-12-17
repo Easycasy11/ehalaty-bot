@@ -240,6 +240,22 @@ try:
         "translate button in tools", "OK      " if has_translate else "FAIL    "))
 except Exception as exc:
     print("%-26s | FAIL     | %s" % ("translate button in tools", exc))
+
+# a claim left on a paused ad: the bot's own query must say the ad is paused,
+# which is what makes the owner see the run-it-again button instead of a dead one
+try:
+    rows = bot.store._all(
+        "select c.id from public.claims c join public.listings l on l.id = c.listing_id"
+        " where l.status = 'paused' and c.status in ('pending_review', 'confirmed')", None) or []
+    good = 0
+    for row in rows:
+        claim = bot.store.claim(row["id"])
+        if claim and claim.get("listing_status") == "paused":
+            good += 1
+    print("%-26s | %s | %d claim(s) on paused ads, %d read back as paused" % (
+        "claims on paused ads", "OK      " if good == len(rows) else "FAIL    ", len(rows), good))
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("claims on paused ads", exc))
 try:
     phrase = "الفاتورة اتأخرت أسبوع"
     source, target = bot.translate_pair(phrase)

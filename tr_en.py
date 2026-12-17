@@ -2,6 +2,16 @@
 # Key = the Arabic text used in the code, value = the English text.
 # A missing key falls back to the Arabic, so a gap never shows an empty message.
 EN = {
+    "\n   ⏸️ الإعلان موقوف دلوقتي — الاستلام مش هيتم لحد ما صاحبه يرجّعه.":
+        "\n   ⏸️ The ad is paused right now — the payout waits until its owner runs it again.",
+    "\n   ⏸️ الإعلان موقوف — شغّله الأول عشان تقدر توافق.":
+        "\n   ⏸️ The ad is paused — run it first so you can approve.",
+    "محتاج %s نقطة عشان ترجّع الإعلان (%s مكان × %s نقطة). رصيدك %s.":
+        "You need %s points to run the ad again (%s places × %s points). You have %s.",
+    "⏸️ <b>الإعلان «%s» موقوف</b>\n\nالمكافأة مش محجوزة على إعلان موقوف، فمش هينفع أحوّل النقاط دلوقتي. شغّل الإعلان الأول، وبعدها الموافقة بتنفع عادي.":
+        "⏸️ <b>The ad «%s» is paused</b>\n\nA paused ad holds no reward, so the points cannot be transferred now. Run the ad first, then approving works as usual.",
+    "▶️ شغّل الإعلان":
+        "▶️ Run the ad",
     "ابعت كلمة أو جملة عايز تترجمها.":
         "Send a word or a sentence you want translated.",
     "الترجمة مش متاحة دلوقتي — جرّب تاني بعد شوية.":

@@ -250,7 +250,7 @@ class PgStore:
         return self._one(
             "select c.id, c.listing_id, c.claimant_id, c.status, c.proof_text, c.proof_image_path,"
             " c.created_at, c.reviewed_at, c.left_reported_at, c.clawback_points,"
-            " l.owner_id, l.title, l.reward_points, p.display_name, p.points as claimant_points"
+            " l.owner_id, l.title, l.reward_points, l.status as listing_status, p.display_name, p.points as claimant_points"
             " from public.claims c join public.listings l on l.id = c.listing_id"
             " join public.profiles p on p.id = c.claimant_id where c.id = %s", (claim_id,))
 
@@ -262,7 +262,7 @@ class PgStore:
 
     def pending_claims(self, owner_id, limit=20):
         return self._all(
-            "select c.id, c.listing_id, c.proof_text, c.created_at, l.title, l.reward_points,"
+            "select c.id, c.listing_id, c.proof_text, c.created_at, l.title, l.reward_points, l.status as listing_status,"
             " p.display_name, p.id as claimant_id"
             " from public.claims c join public.listings l on l.id = c.listing_id"
             " join public.profiles p on p.id = c.claimant_id"
@@ -272,7 +272,7 @@ class PgStore:
     def my_claims(self, user_id, limit=20):
         return self._all(
             "select c.id, c.status, c.proof_text, c.created_at, c.reviewed_at,"
-            " l.title, l.reward_points, l.type"
+            " l.title, l.reward_points, l.type, l.status as listing_status"
             " from public.claims c join public.listings l on l.id = c.listing_id"
             " where c.claimant_id = %s order by c.created_at desc limit %s", (user_id, limit))
 

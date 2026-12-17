@@ -1177,6 +1177,8 @@ def show_inbox(chat_id, message_id, tg_user):
         lines.append(tr("• <b>%s</b> على «%s» · %s نقطة\n   %s")
                      % (html.escape(r.get("display_name") or tr("عضو")), html.escape(r.get("title") or ""),
                         r.get("reward_points", 0), html.escape((r.get("proof_text") or "")[:160])))
+        if r.get("listing_status") == "paused":
+            lines[-1] += tr("\n   ⏸️ الإعلان موقوف — شغّله الأول عشان تقدر توافق.")
         kb.append([{"text": "✅ %s" % (r.get("display_name") or "")[:20], "callback_data": "rvok:%s" % r["id"]},
                    {"text": "❌", "callback_data": "rvno:%s" % r["id"]}])
     kb.append([{"text": tr("🔙 رصيدي"), "callback_data": "balance"}])
@@ -1201,6 +1203,16 @@ def review(chat_id, message_id, claim_id, tg_user, approve):
         return
     name = html.escape(claim.get("display_name") or tr("العضو"))
     title = html.escape(claim.get("title") or "")
+    if approve and claim.get("listing_status") == "paused":
+        # pausing an ad refunds the reward it was holding, so approving now can
+        # only fail: offer the one tap that makes the approval possible instead
+        edit(chat_id, message_id,
+             tr("⏸️ <b>الإعلان «%s» موقوف</b>\n\n"
+                "المكافأة مش محجوزة على إعلان موقوف، فمش هينفع أحوّل النقاط دلوقتي. "
+                "شغّل الإعلان الأول، وبعدها الموافقة بتنفع عادي.") % title,
+             [[{"text": tr("▶️ شغّل الإعلان"), "callback_data": "mtoggle:%s" % claim.get("listing_id")}],
+              [{"text": tr("🔙 رصيدي"), "callback_data": "balance"}]])
+        return
     if not approve:
         try:
             store.reject_claim(claim_id, profile["id"], tr("اترفض من صاحب الإعلان"))
@@ -1261,6 +1273,8 @@ def show_my_claims(chat_id, message_id, tg_user):
         lines.append(tr("• %s — <b>%s</b>\n   %s · %s نقطة")
                      % (html.escape(r.get("title") or ""), CLAIM_LABEL.get(r.get("status"), r.get("status")),
                         TYPE_LABEL.get(r.get("type"), ""), r.get("reward_points", 0)))
+        if r.get("status") == "pending_review" and r.get("listing_status") == "paused":
+            lines[-1] += tr("\n   ⏸️ الإعلان موقوف دلوقتي — الاستلام مش هيتم لحد ما صاحبه يرجّعه.")
     edit(chat_id, message_id, tr("🧾 <b>مطالباتي</b>\n\n") + "\n\n".join(lines),
          [[{"text": tr("🔙 رصيدي"), "callback_data": "balance"}], back_row()])
 
@@ -1380,7 +1394,13 @@ def toggle_listing(chat_id, message_id, listing_id, tg_user):
             edit(chat_id, message_id, "⚠️ " + tr(PENDING_CLAIM_TEXT),
                  [[{"text": tr("📥 المستني"), "callback_data": "inbox"}], back_row()])
             return
-        if "permanent listing" in msg:
+        if "not enough points" in msg:
+            left = max(0, int(row.get("slots_total") or 0) - int(row.get("slots_taken") or 0))
+            need = left * int(row.get("reward_points") or 0)
+            hint = tr("محتاج %s نقطة عشان ترجّع الإعلان (%s مكان × %s نقطة). رصيدك %s.")
+            hint = hint % (_num(need), _num(left), _num(row.get("reward_points") or 0),
+                           _num(profile.get("points") or 0))
+        elif "permanent listing" in msg:
             hint = tr("الإعلان ده دائم، مش بيتوقف.")
         elif "listing limit" in msg:
             hint = tr("وصلت للحد الأقصى من الإعلانات الشغالة، وقّف واحد تاني الأول.")

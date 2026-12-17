@@ -150,7 +150,8 @@ class FakeStore:
         c = dict(CLAIMS[claim_id])
         row = self.listing(c["listing_id"])
         c.update(owner_id=row["owner_id"], title=row["title"], reward_points=row["reward_points"],
-                 display_name="عضو", claimant_points=POINTS[c["claimant_id"]])
+                 listing_status=row["status"], display_name="عضو",
+                 claimant_points=POINTS[c["claimant_id"]])
         return c
 
     def approve_claim(self, claim_id, actor_id):
@@ -184,6 +185,7 @@ class FakeStore:
             if row and row["owner_id"] == owner_id and c["status"] == "pending_review":
                 out.append({"id": c["id"], "listing_id": c["listing_id"], "proof_text": c["proof_text"],
                             "title": row["title"], "reward_points": row["reward_points"],
+                            "listing_status": row["status"],
                             "display_name": "عضو", "claimant_id": c["claimant_id"]})
         return out
 
@@ -193,7 +195,8 @@ class FakeStore:
             row = self.listing(c["listing_id"])
             if c["claimant_id"] == user_id and row:
                 out.append({"id": c["id"], "status": c["status"], "proof_text": c["proof_text"],
-                            "title": row["title"], "reward_points": row["reward_points"], "type": row["type"]})
+                            "title": row["title"], "reward_points": row["reward_points"], "type": row["type"],
+                            "listing_status": row["status"]})
         return out
 
     def listing_claims(self, listing_id):
@@ -400,6 +403,46 @@ def run():
     check("5c stale button on a missing listing is handled", "مش موجود" in t, t[:80])
     t = msg("/start", NEW)
     check("5e start still shows the menu", "أهلاً بيك" in t or "اختار" in t, t[:80])
+
+    # ------------------------------- a claim left on an ad that got paused
+    # pausing refunds the reward the ad was holding, so a claim left on it can
+    # never be approved until the ad runs again: the owner must not get a button
+    # that is doomed, and the claimant must not wait for nothing.
+    LISTINGS.append({"id": "lpause1", "title": "قناة الموقوف", "type": "channel",
+                     "telegram_ref": "@paused1", "required_action": "اشترك",
+                     "reward_points": 100, "status": "active", "owner_id": "u900001",
+                     "held_points": 300, "slots_total": 3, "slots_taken": 0,
+                     "is_permanent": False, "is_pinned": False, "note": None})
+    CLAIMS["cpause1"] = {"id": "cpause1", "listing_id": "lpause1", "claimant_id": "u900003",
+                         "status": "pending_review", "proof_text": "إثبات",
+                         "proof_image_path": None, "created_at": "now", "reviewed_at": None,
+                         "left_reported_at": None, "clawback_points": 0}
+    for _r in LISTINGS:
+        if _r["id"] == "lpause1":  # the state a paused ad is really in: hold refunded
+            POINTS["u900001"] += _r["held_points"]
+            _r["held_points"] = 0
+            _r["status"] = "paused"
+
+    _before = POINTS["u900003"]
+    t = cb("rvok:cpause1", NEW)
+    check("6a approve on a paused ad pays nobody and says why",
+          POINTS["u900003"] == _before and "موقوف" in t, t[:180])
+    _kb = (KEYBOARDS[-1] or {}).get("inline_keyboard") or []
+    check("6b and offers the one tap that makes the approval possible",
+          any((b.get("callback_data") or "") == "mtoggle:lpause1" for row in _kb for b in row), _kb)
+
+    t = cb("myclaims", OTHER)
+    check("6c the claimant sees the ad is paused instead of waiting",
+          "الإعلان موقوف" in t, t[:250])
+
+    t = cb("inbox", NEW)
+    check("6d the owner's inbox flags the paused ad", "الإعلان موقوف" in t, t[:300])
+
+    POINTS["u900001"] = 0
+    t = cb("mtoggle:lpause1", NEW)
+    check("6e resuming without enough points says exactly how many are needed",
+          "300" in t and "نقطة" in t
+          and [r for r in LISTINGS if r["id"] == "lpause1"][0]["status"] == "paused", t[:200])
 
     # ------------------------------------------------- keyboard shapes
     # Telegram answers 400 "expected an Array of InlineKeyboardButton" to a flat

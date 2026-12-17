@@ -455,4 +455,112 @@ EN = {
         "📤 <b>Share the bot</b>\n\nThis message is ready, send it to your friends as it is:\n\n«Try the Ehalaty bot: publish your channel or group, do other members' tasks and collect points.\nSign up from this link: %s»\n\nEveryone who signs up from it earns you <b>%s points</b>.",
     "📤 شارك البوت":
         "📤 Share the bot",
+
+    # weather tool
+    "🌤️ الطقس":
+        "🌤️ Weather",
+    "🌤️ <b>الطقس في %s</b>":
+        "🌤️ <b>Weather in %s</b>",
+    "دلوقتي: <b>%s°</b> · %s":
+        "Now: <b>%s°</b> · %s",
+    "النهارده: من <b>%s°</b> لـ<b>%s°</b>":
+        "Today: <b>%s°</b> to <b>%s°</b>",
+    "احتمال المطر: <b>%s%%</b>":
+        "Chance of rain: <b>%s%%</b>",
+    "احتمال المطر: مش متاح":
+        "Chance of rain: not available",
+    "البيانات من open-meteo.com":
+        "Data from open-meteo.com",
+    "🌤️ <b>الطقس</b>\n\nمش متاح دلوقتي — المصدر مش بيرد. جرّب تاني بعد شوية.":
+        "🌤️ <b>Weather</b>\n\nNot available right now, the source is not answering. Try again in a bit.",
+    "📍 <b>اختار المحافظة</b>\n\nهتتحفظ ليك، وتقدر تغيّرها في أي وقت.":
+        "📍 <b>Pick your governorate</b>\n\nIt will be saved for you, and you can change it any time.",
+    "🔄 تغيير المدينة":
+        "🔄 Change city",
+    "🔙 الطقس":
+        "🔙 Weather",
+    "🧰 <b>أدوات يومية</b>\n\nكلها مجانية، مفيش أي تكلفة شهرية:\n📖 آية اليوم\n💵 سعر الدولار مقابل الجنيه\n🔳 QR code لأي لينك أو نص\n🧮 حاسبة سريعة\n🌤️ الطقس في محافظتك\n⏰ تذكير شخصي":
+        "🧰 <b>Daily tools</b>\n\nAll free, nothing monthly:\n📖 Verse of the day\n💵 Dollar price in pounds\n🔳 QR code for any link or text\n🧮 Quick calculator\n🌤️ Weather in your governorate\n⏰ Personal reminder",
+    "صافي":
+        "Clear",
+    "صافي تقريبًا":
+        "Mostly clear",
+    "غائم جزئيًا":
+        "Partly cloudy",
+    "غائم":
+        "Cloudy",
+    "شبورة":
+        "Mist",
+    "شبورة متجمدة":
+        "Freezing mist",
+    "رذاذ خفيف":
+        "Light drizzle",
+    "رذاذ":
+        "Drizzle",
+    "رذاذ كثيف":
+        "Heavy drizzle",
+    "رذاذ متجمد خفيف":
+        "Light freezing drizzle",
+    "رذاذ متجمد":
+        "Freezing drizzle",
+    "مطر خفيف":
+        "Light rain",
+    "مطر":
+        "Rain",
+    "مطر غزير":
+        "Heavy rain",
+    "مطر متجمد خفيف":
+        "Light freezing rain",
+    "مطر متجمد":
+        "Freezing rain",
+    "ثلج خفيف":
+        "Light snow",
+    "ثلج":
+        "Snow",
+    "ثلج كثيف":
+        "Heavy snow",
+    "حبيبات ثلج":
+        "Snow grains",
+    "زخات مطر خفيفة":
+        "Light rain showers",
+    "زخات مطر":
+        "Rain showers",
+    "زخات مطر غزيرة":
+        "Heavy rain showers",
+    "زخات ثلج خفيفة":
+        "Light snow showers",
+    "زخات ثلج":
+        "Snow showers",
+    "عاصفة رعدية":
+        "Thunderstorm",
+    "عاصفة رعدية مع برَد":
+        "Thunderstorm with hail",
+    "عاصفة رعدية شديدة مع برَد":
+        "Severe thunderstorm with hail",
+    "حالة مش معروفة":
+        "Unknown condition",
+
+    # weather: typing any city in the world
+    "اكتب اسم المدينة كامل.":
+        "Type the city name in full.",
+    "الاختيار ده مابقاش متاح. اكتب اسم المدينة تاني.":
+        "That choice is no longer available. Type the city again.",
+    "مفيش مدينة بالاسم ده. جرّب تكتبه بالإنجليزي أو بشكل تاني.":
+        "No city by that name. Try it in English, or spelled differently.",
+    "📍 %s":
+        "📍 %s",
+    "📍 <b>اختار المحافظة</b>\n\nهتتحفظ ليك، وتقدر تغيّرها في أي وقت. ولو بره مصر، اكتب اسم المدينة.":
+        "📍 <b>Pick your governorate</b>\n\nIt will be saved for you, and you can change it any time. Outside Egypt? Type the city name.",
+    "🔎 <b>اكتب اسم المدينة</b>\n\nأي مدينة في العالم، بالعربي أو بالإنجليزي.":
+        "🔎 <b>Type the city name</b>\n\nAny city in the world, in Arabic or English.",
+    "🔎 اكتب اسم مدينة تانية":
+        "🔎 Type another city",
+    "🔎 جرّب تاني":
+        "🔎 Try again",
+    "🔎 اكتب الاسم":
+        "🔎 Type the name",
+    "🔎 مش قادر أدور على المدينة دلوقتي — المصدر مش بيرد. جرّب تاني بعد شوية.":
+        "🔎 Cannot look the city up right now — the source is not answering. Try again in a bit.",
+    "📍 <b>فيه أكتر من مدينة بالاسم ده</b>\n\nاختار اللي انت عايزها:":
+        "📍 <b>More than one place has that name</b>\n\nPick the one you want:",
 }

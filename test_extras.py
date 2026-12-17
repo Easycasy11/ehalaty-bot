@@ -14,6 +14,7 @@ SETTINGS = {"gate_enabled": 1, "contest_enabled": 1, "contest_bonus_1": 200,
             "contest_bonus_2": 100, "contest_bonus_3": 50, "contest_weekday": 4,
             "reminders_enabled": 1}
 KV = {}
+WEATHER = {}
 POSTED = {}
 NUDGE_ROWS = []
 NUDGED = set()
@@ -105,6 +106,14 @@ class FakeStore:
 
     def telegram_id_for(self, user_id):
         return PEOPLE.get(user_id)
+
+    # weather: the chosen place
+    def weather_place(self, user_id):
+        return WEATHER.get(user_id)
+
+    def set_weather_place(self, user_id, city, lat, lon):
+        WEATHER[user_id] = {"city": city, "lat": lat, "lon": lon}
+        return True
 
     # growth: the daily post and the nudge
     def invite_link(self, code):
@@ -830,6 +839,132 @@ start = len(OUT)
 msg("/stars", MEMBER)
 check("21l a member cannot read the sales totals", "للمسؤول بس" in "\n".join(texts(start)),
       texts(start)[-1][:120])
+
+# ---------------------------------------------------------------- the weather tool
+WEATHER.clear()
+bot.WEATHER_CACHE.clear()
+FETCHES = {"n": 0}
+REAL_READING = {"temp": 21.4, "high": 27.6, "low": 13.2, "code": 1, "rain": 10}
+GEO = {"mode": "one", "calls": []}
+
+
+def fake_fetch_weather(lat, lon):
+    FETCHES["n"] += 1
+    return dict(REAL_READING)
+
+
+def fake_geocode(name):
+    GEO["calls"].append(name)
+    if GEO["mode"] == "fail":
+        raise ValueError("geocoding is down")
+    if GEO["mode"] == "none":
+        return []
+    if GEO["mode"] == "many":
+        return [{"label": "الرياض، السعودية", "lat": 24.69, "lon": 46.72},
+                {"label": "الرياض، ليبيا", "lat": 31.0, "lon": 20.0}]
+    return [{"label": "دبي، الإمارات العربية المتحدة", "lat": 25.27, "lon": 55.30}]
+
+
+bot.fetch_weather = fake_fetch_weather
+bot.geocode_city = fake_geocode
+
+_mark = len(OUT)
+cb("tool:weather", MEMBER)
+_body = "\n".join(texts(_mark))
+check("27a with nothing saved the tool uses أسيوط",
+      "أسيوط" in _body and "21°" in _body and "28°" in _body and "13°" in _body, _body[:300])
+check("27b the condition and the rain chance are the real reading",
+      "صافي تقريبًا" in _body and "10%" in _body, _body[:300])
+check("27c the source is named, so the number can be checked",
+      "open-meteo.com" in _body, _body[:300])
+
+_mark = len(OUT)
+cb("tool:weather", MEMBER)
+check("27d a second look within the cache window does not call the API again",
+      FETCHES["n"] == 1, FETCHES["n"])
+
+_mark = len(OUT)
+cb("wcity:list", MEMBER)
+check("27e the governorates are a fast pick, with the current one marked",
+      any("✅ أسيوط" in (b.get("text") or "") for row in last_keys() for b in row)
+      and any("اكتب اسم مدينة" in (b.get("text") or "") for row in last_keys() for b in row), last_keys())
+
+_mark = len(OUT)
+cb("wcity:الإسكندرية", MEMBER)
+_body = "\n".join(texts(_mark))
+check("27f a governorate pick is saved with its coordinates and shown",
+      (WEATHER.get("u1") or {}).get("city") == "الإسكندرية"
+      and (WEATHER.get("u1") or {}).get("lat") == 31.20 and "الإسكندرية" in _body,
+      (WEATHER.get("u1"), _body[:200]))
+
+# a city outside Egypt, typed by the member
+GEO["mode"] = "one"
+_mark = len(OUT)
+cb("wcity:type", MEMBER)
+ask = "\n".join(texts(_mark))
+_mark = len(OUT)
+msg("Dubai", MEMBER)
+_body = "\n".join(texts(_mark))
+check("27g typing a city outside Egypt asks the geocoder and uses the one match",
+      GEO["calls"][-1] == "Dubai" and (WEATHER.get("u1") or {}).get("city", "").startswith("دبي"),
+      (GEO["calls"], WEATHER.get("u1")))
+check("27h and the screen is that city's weather",
+      "دبي" in _body and "21°" in _body, _body[:300])
+
+# an ambiguous name offers the matches instead of guessing
+GEO["mode"] = "many"
+cb("wcity:type", MEMBER)
+_mark = len(OUT)
+msg("الرياض", MEMBER)
+_pick = last_keys()
+check("27i several matches become a pick list, one button per place",
+      sum(1 for row in _pick for b in row if (b.get("callback_data") or "").startswith("wgeo:")) == 2,
+      _pick)
+_mark = len(OUT)
+cb("wgeo:1", MEMBER)
+_body = "\n".join(texts(_mark))
+check("27j picking one saves exactly that place",
+      (WEATHER.get("u1") or {}).get("city") == "الرياض، ليبيا" and "ليبيا" in _body,
+      (WEATHER.get("u1"), _body[:200]))
+
+GEO["mode"] = "none"
+cb("wcity:type", MEMBER)
+_mark = len(OUT)
+msg("qqqzzz", MEMBER)
+check("27k a name with no match says so and keeps the old place",
+      "مفيش مدينة بالاسم ده" in "\n".join(texts(_mark))
+      and (WEATHER.get("u1") or {}).get("city") == "الرياض، ليبيا", texts(_mark)[-1][:150])
+
+GEO["mode"] = "fail"
+cb("wcity:type", MEMBER)
+_mark = len(OUT)
+msg("Paris", MEMBER)
+check("27l a geocoder that is down says so instead of guessing",
+      "مش قادر أدور على المدينة" in "\n".join(texts(_mark)), texts(_mark)[-1][:150])
+GEO["mode"] = "one"
+
+
+def failing_weather(lat, lon):
+    raise ValueError("open-meteo is down")
+
+
+bot.fetch_weather = failing_weather
+bot.WEATHER_CACHE.clear()
+_mark = len(OUT)
+cb("tool:weather", MEMBER)
+_body = "\n".join(texts(_mark))
+check("27m when the forecast fails it says so and shows no numbers",
+      "مش متاح" in _body and "°" not in _body, _body[:300])
+bot.fetch_weather = fake_fetch_weather
+bot.WEATHER_CACHE.clear()
+
+_before_points = dict(BALANCE)
+_mark = len(OUT)
+cb("tool:weather", MEMBER)
+check("27n the weather tool moves no points", dict(BALANCE) == _before_points, BALANCE)
+
+WEATHER.clear()
+bot.WEATHER_CACHE.clear()
 
 # ------------------------------------------- the daily channel post and the nudge
 import datetime as _datetime

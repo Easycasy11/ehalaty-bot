@@ -1732,6 +1732,9 @@ def handle_text(chat_id, text, tg_user):
         SESSIONS.pop(chat_id, None)
         do_calc(chat_id, text, tg_user)
         return
+    if step == "weather_city":
+        handle_weather_text(chat_id, tg_user, text)
+        return
 
     if step == "title":
         if len(text) < 2:
@@ -2128,17 +2131,272 @@ def show_tools(chat_id, message_id, tg_user):
                "💵 سعر الدولار مقابل الجنيه\n"
                "🔳 QR code لأي لينك أو نص\n"
                "🧮 حاسبة سريعة\n"
+               "🌤️ الطقس في محافظتك\n"
                "⏰ تذكير شخصي"))
     kb = [[{"text": tr("📖 آية اليوم"), "callback_data": "tool:ayah"},
            {"text": tr("💵 سعر الدولار"), "callback_data": "tool:rate"}],
           [{"text": tr("🔳 QR code"), "callback_data": "tool:qr"},
            {"text": tr("🧮 حاسبة"), "callback_data": "tool:calc"}],
-          [{"text": tr("⏰ تذكيراتي"), "callback_data": "reminders"}],
+          [{"text": tr("🌤️ الطقس"), "callback_data": "tool:weather"},
+           {"text": tr("⏰ تذكيراتي"), "callback_data": "reminders"}],
           back_row()]
     if message_id:
         edit(chat_id, message_id, text, kb)
     else:
         send(chat_id, text, kb)
+
+
+# ---------------------------------------------------------------- weather tool
+# Open-Meteo: no key, no signup, nothing to pay for. A member can type any city
+# in the world; the name is resolved with Open-Meteo's geocoding endpoint, and
+# when several places match the member picks one instead of the bot guessing.
+# The 27 governorates are only a fast pick. The choice is stored per member with
+# its coordinates, so it survives a restart. If the API does not answer, the
+# screen says the weather is unavailable instead of showing a guess.
+WEATHER_CITIES = [
+    ("أسيوط", 27.18, 31.18), ("القاهرة", 30.04, 31.24), ("الجيزة", 30.01, 31.21),
+    ("الإسكندرية", 31.20, 29.92), ("القليوبية", 30.46, 31.18), ("الدقهلية", 31.04, 31.38),
+    ("الشرقية", 30.59, 31.50), ("الغربية", 30.79, 31.00), ("المنوفية", 30.55, 31.01),
+    ("البحيرة", 31.03, 30.47), ("كفر الشيخ", 31.11, 30.94), ("دمياط", 31.42, 31.81),
+    ("بورسعيد", 31.26, 32.30), ("الإسماعيلية", 30.60, 32.27), ("السويس", 29.97, 32.53),
+    ("شمال سيناء", 31.13, 33.80), ("جنوب سيناء", 28.24, 33.62), ("الفيوم", 29.31, 30.84),
+    ("بني سويف", 29.07, 31.10), ("المنيا", 28.10, 30.75), ("سوهاج", 26.56, 31.69),
+    ("قنا", 26.16, 32.73), ("الأقصر", 25.69, 32.64), ("أسوان", 24.09, 32.90),
+    ("البحر الأحمر", 27.26, 33.81), ("الوادي الجديد", 25.44, 30.55), ("مطروح", 31.35, 27.24),
+]
+WEATHER_DEFAULT = "أسيوط"
+WEATHER_AT = {name: (lat, lon) for name, lat, lon in WEATHER_CITIES}
+WEATHER_CACHE = {}
+WEATHER_TTL_SECONDS = 600
+WEATHER_MATCHES = 6         # how many places a typed name may offer
+
+# WMO weather codes, as Open-Meteo reports them.
+WMO_AR = {
+    0: "صافي", 1: "صافي تقريبًا", 2: "غائم جزئيًا", 3: "غائم",
+    45: "شبورة", 48: "شبورة متجمدة",
+    51: "رذاذ خفيف", 53: "رذاذ", 55: "رذاذ كثيف",
+    56: "رذاذ متجمد خفيف", 57: "رذاذ متجمد",
+    61: "مطر خفيف", 63: "مطر", 65: "مطر غزير",
+    66: "مطر متجمد خفيف", 67: "مطر متجمد",
+    71: "ثلج خفيف", 73: "ثلج", 75: "ثلج كثيف", 77: "حبيبات ثلج",
+    80: "زخات مطر خفيفة", 81: "زخات مطر", 82: "زخات مطر غزيرة",
+    85: "زخات ثلج خفيفة", 86: "زخات ثلج",
+    95: "عاصفة رعدية", 96: "عاصفة رعدية مع برَد", 99: "عاصفة رعدية شديدة مع برَد",
+}
+
+
+def default_place():
+    lat, lon = WEATHER_AT[WEATHER_DEFAULT]
+    return {"label": WEATHER_DEFAULT, "lat": lat, "lon": lon}
+
+
+def weather_place(profile):
+    """The place this member picked, with its coordinates, or the default."""
+    try:
+        row = store.weather_place(profile["id"])
+    except Exception as exc:
+        log.warning("weather: could not read the saved place: %s", exc)
+        row = None
+    if row and row.get("lat") is not None and row.get("lon") is not None:
+        return {"label": row.get("city") or WEATHER_DEFAULT,
+                "lat": float(row["lat"]), "lon": float(row["lon"])}
+    return default_place()
+
+
+def geocode_city(name):
+    """Every place Open-Meteo knows by that name, in the member's language."""
+    response = requests.get(
+        "https://geocoding-api.open-meteo.com/v1/search",
+        params={"name": name, "count": WEATHER_MATCHES, "language": "ar", "format": "json"},
+        timeout=15,
+    )
+    results = (response.json() or {}).get("results") or []
+    places = []
+    for item in results:
+        label = (item.get("name") or "").strip()
+        country = (item.get("country") or "").strip()
+        admin = (item.get("admin1") or "").strip()
+        if not label or item.get("latitude") is None or item.get("longitude") is None:
+            continue
+        if item.get("country_code") != "EG":
+            # keep it short but unambiguous: the city, then where it is
+            tail = country or admin
+            if tail and tail not in label:
+                label = "%s، %s" % (label, tail)
+        places.append({"label": label[:60], "lat": float(item["latitude"]),
+                       "lon": float(item["longitude"])})
+    return places
+
+
+def fetch_weather(lat, lon):
+    response = requests.get(
+        "https://api.open-meteo.com/v1/forecast",
+        params={
+            "latitude": lat,
+            "longitude": lon,
+            "current": "temperature_2m,weather_code",
+            "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+            "timezone": "Africa/Cairo",
+            "forecast_days": 1,
+        },
+        timeout=15,
+    )
+    data = response.json() or {}
+    current = data.get("current") or {}
+    daily = data.get("daily") or {}
+    now_temp = current.get("temperature_2m")
+    high = (daily.get("temperature_2m_max") or [None])[0]
+    low = (daily.get("temperature_2m_min") or [None])[0]
+    if now_temp is None or high is None or low is None:
+        raise ValueError("open-meteo did not return a temperature")
+    rain = (daily.get("precipitation_probability_max") or [None])[0]
+    return {
+        "temp": float(now_temp),
+        "high": float(high),
+        "low": float(low),
+        "code": int(current.get("weather_code") if current.get("weather_code") is not None else -1),
+        "rain": None if rain is None else int(rain),
+    }
+
+
+def weather_now(place):
+    """Cached for a few minutes per place, so a burst of members is one call."""
+    key = (round(place["lat"], 2), round(place["lon"], 2))
+    cached = WEATHER_CACHE.get(key)
+    if cached and time.time() - cached[0] < WEATHER_TTL_SECONDS:
+        return cached[1]
+    reading = fetch_weather(place["lat"], place["lon"])
+    WEATHER_CACHE[key] = (time.time(), reading)
+    return reading
+
+
+def weather_text(place, reading):
+    lines = [tr("🌤️ <b>الطقس في %s</b>") % html.escape(place["label"]), ""]
+    lines.append(tr("دلوقتي: <b>%s°</b> · %s") % (
+        _num(round(reading["temp"])), tr(WMO_AR.get(reading["code"], "حالة مش معروفة"))))
+    lines.append(tr("النهارده: من <b>%s°</b> لـ<b>%s°</b>") % (
+        _num(round(reading["low"])), _num(round(reading["high"]))))
+    if reading.get("rain") is None:
+        lines.append(tr("احتمال المطر: مش متاح"))
+    else:
+        lines.append(tr("احتمال المطر: <b>%s%%</b>") % _num(reading["rain"]))
+    lines.append("")
+    lines.append(tr("البيانات من open-meteo.com"))
+    return "\n".join(lines)
+
+
+def weather_keyboard():
+    return [[{"text": tr("🔄 تغيير المدينة"), "callback_data": "wcity:list"}],
+            [{"text": tr("🔄 تحديث"), "callback_data": "tool:weather"}], back_row()]
+
+
+def show_weather(chat_id, message_id, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    place = weather_place(profile)
+    try:
+        reading = weather_now(place)
+    except Exception as exc:
+        log.warning("weather: open-meteo failed for %s: %s", place["label"], exc)
+        edit(chat_id, message_id,
+             tr("🌤️ <b>الطقس</b>\n\nمش متاح دلوقتي — المصدر مش بيرد. جرّب تاني بعد شوية."),
+             [[{"text": tr("🔄 جرّب تاني"), "callback_data": "tool:weather"}],
+              [{"text": tr("🔄 تغيير المدينة"), "callback_data": "wcity:list"}], back_row()])
+        return
+    edit(chat_id, message_id, weather_text(place, reading), weather_keyboard())
+
+
+def show_weather_cities(chat_id, message_id, tg_user):
+    """The Egyptian governorates as a fast pick, plus typing any city in the world."""
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    current = weather_place(profile)["label"]
+    rows, row = [], []
+    for name, _lat, _lon in WEATHER_CITIES:
+        label = "✅ %s" % name if name == current else name
+        row.append({"text": label, "callback_data": "wcity:%s" % name})
+        if len(row) == 3:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([{"text": tr("🔎 اكتب اسم مدينة تانية"), "callback_data": "wcity:type"}])
+    rows.append([{"text": tr("🔙 الطقس"), "callback_data": "tool:weather"}])
+    edit(chat_id, message_id,
+         tr("📍 <b>اختار المحافظة</b>\n\nهتتحفظ ليك، وتقدر تغيّرها في أي وقت. "
+            "ولو بره مصر، اكتب اسم المدينة."), rows)
+
+
+def ask_weather_city(chat_id, message_id, tg_user):
+    SESSIONS[chat_id] = {"step": "weather_city"}
+    edit(chat_id, message_id,
+         tr("🔎 <b>اكتب اسم المدينة</b>\n\nأي مدينة في العالم، بالعربي أو بالإنجليزي."),
+         [[{"text": tr("إلغاء"), "callback_data": "wcity:list"}], back_row()])
+
+
+def save_weather_place(chat_id, message_id, place, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    try:
+        store.set_weather_place(profile["id"], place["label"], place["lat"], place["lon"])
+    except Exception as exc:
+        log.warning("weather: could not save the place: %s", exc)
+    show_weather(chat_id, message_id, tg_user)
+
+
+def set_weather_city(chat_id, message_id, city, tg_user):
+    if city not in WEATHER_AT:
+        show_weather_cities(chat_id, message_id, tg_user)
+        return
+    lat, lon = WEATHER_AT[city]
+    save_weather_place(chat_id, message_id, {"label": city, "lat": lat, "lon": lon}, tg_user)
+
+
+def handle_weather_text(chat_id, tg_user, text):
+    """A typed city: one match is used, several are offered, none says so."""
+    name = (text or "").strip()[:60]
+    if len(name) < 2:
+        send(chat_id, tr("اكتب اسم المدينة كامل."),
+             [[{"text": tr("إلغاء"), "callback_data": "wcity:list"}], back_row()])
+        return
+    try:
+        places = geocode_city(name)
+    except Exception as exc:
+        log.warning("weather: geocoding failed for %r: %s", name, exc)
+        send(chat_id, tr("🔎 مش قادر أدور على المدينة دلوقتي — المصدر مش بيرد. جرّب تاني بعد شوية."),
+             [[{"text": tr("إلغاء"), "callback_data": "wcity:list"}], back_row()])
+        return
+    if not places:
+        send(chat_id, tr("مفيش مدينة بالاسم ده. جرّب تكتبه بالإنجليزي أو بشكل تاني."),
+             [[{"text": tr("🔎 جرّب تاني"), "callback_data": "wcity:type"}],
+              [{"text": tr("إلغاء"), "callback_data": "wcity:list"}], back_row()])
+        return
+    if len(places) == 1:
+        SESSIONS.pop(chat_id, None)
+        place = places[0]
+        send(chat_id, tr("📍 %s") % html.escape(place["label"]))
+        save_weather_place(chat_id, None, place, tg_user)
+        return
+    SESSIONS[chat_id] = {"step": "weather_pick", "weather_places": places}
+    rows = [[{"text": p["label"], "callback_data": "wgeo:%s" % i}] for i, p in enumerate(places)]
+    rows.append([{"text": tr("إلغاء"), "callback_data": "wcity:list"}])
+    send(chat_id, tr("📍 <b>فيه أكتر من مدينة بالاسم ده</b>\n\nاختار اللي انت عايزها:"), rows)
+
+
+def pick_weather_place(chat_id, message_id, index, tg_user):
+    session = SESSIONS.get(chat_id) or {}
+    places = session.get("weather_places") or []
+    try:
+        place = places[int(index)]
+    except (ValueError, IndexError):
+        send(chat_id, tr("الاختيار ده مابقاش متاح. اكتب اسم المدينة تاني."),
+             [[{"text": tr("🔎 اكتب الاسم"), "callback_data": "wcity:type"}], back_row()])
+        return
+    SESSIONS.pop(chat_id, None)
+    save_weather_place(chat_id, message_id, place, tg_user)
 
 
 def tool_screen(chat_id, message_id, which, tg_user):
@@ -2151,6 +2409,9 @@ def tool_screen(chat_id, message_id, which, tg_user):
         text = (tr("📖 <b>آية اليوم</b>\n\n«%s»\n\nسورة %s — آية %s")
                 % (row.get("text"), row.get("surah") or "", row.get("number") or ""))
         edit(chat_id, message_id, text, [[{"text": tr("🔙 رجوع"), "callback_data": "tools"}], back_row()])
+        return
+    if which == "weather":
+        show_weather(chat_id, message_id, tg_user)
         return
     if which == "rate":
         data = usd_egp()
@@ -3232,6 +3493,20 @@ def on_callback(cb):
     if data == "tools":
         answer_cb(cb_id)
         show_tools(chat_id, message_id, tg_user)
+        return
+    if head == "wcity":
+        answer_cb(cb_id)
+        pick = parts[1] if len(parts) > 1 else ""
+        if pick == "list":
+            show_weather_cities(chat_id, message_id, tg_user)
+        elif pick == "type":
+            ask_weather_city(chat_id, message_id, tg_user)
+        else:
+            set_weather_city(chat_id, message_id, pick, tg_user)
+        return
+    if head == "wgeo":
+        answer_cb(cb_id)
+        pick_weather_place(chat_id, message_id, parts[1] if len(parts) > 1 else "0", tg_user)
         return
     if head == "tool":
         answer_cb(cb_id)

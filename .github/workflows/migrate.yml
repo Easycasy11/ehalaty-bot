@@ -16,6 +16,7 @@ on:
       - "sql/admin_stats_real_members.sql"
       - "sql/bot_growth_auto.sql"
       - "sql/bot_starter_1000.sql"
+      - "sql/bot_weather.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -46,3 +47,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/admin_stats_real_members.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_growth_auto.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_starter_1000.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_weather.sql

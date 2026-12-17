@@ -342,6 +342,18 @@ class PgStore:
         row = self._one("select public.report_member_left(%s, null, 'auto') as a", (claim_id,))
         return row["a"] if row else 0
 
+    # ---------- weather: the member's chosen governorate ----------
+    def weather_place(self, user_id):
+        return self._one("select city, lat, lon from public.bot_weather where user_id = %s", (user_id,))
+
+    def set_weather_place(self, user_id, city, lat, lon):
+        self._exec("insert into public.bot_weather (user_id, city, lat, lon, updated_at)"
+                   " values (%s, %s, %s, %s, now())"
+                   " on conflict (user_id) do update set city = excluded.city,"
+                   " lat = excluded.lat, lon = excluded.lon, updated_at = now()",
+                   (user_id, city, float(lat), float(lon)))
+        return True
+
     # ---------- growth: the daily post and the two-day nudge ----------
     def account_counts(self):
         return self._one("select * from public.bot_account_counts()")

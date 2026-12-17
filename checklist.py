@@ -195,7 +195,43 @@ def main():
              "handler present in bot.py" if handler else "missing")
 
     # deploy evidence
-    print("\ncommit on disk:", os.environ.get("GITHUB_SHA", "unknown"))
+    # ---------------------------------------------------------------- weather tool
+try:
+    places = bot.geocode_city("دبي")
+    if places:
+        place = places[0]
+        reading = bot.fetch_weather(place["lat"], place["lon"])
+        screen = bot.weather_text(place, reading)
+        line = screen.replace("\n", " / ").replace("<b>", "").replace("</b>", "")
+        print("%-26s | OK       | %s" % ("weather outside Egypt", line[:150]))
+    else:
+        print("%-26s | FAIL     | the geocoder found nothing for دبي" % "weather outside Egypt")
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("weather outside Egypt", exc))
+try:
+    asyut = bot.WEATHER_AT[bot.WEATHER_DEFAULT]
+    reading = bot.fetch_weather(asyut[0], asyut[1])
+    screen = bot.weather_text({"label": bot.WEATHER_DEFAULT, "lat": asyut[0], "lon": asyut[1]}, reading)
+    line = screen.replace("\n", " / ").replace("<b>", "").replace("</b>", "")
+    print("%-26s | OK       | %s" % ("weather default city", line[:150]))
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("weather default city", exc))
+try:
+    many = bot.geocode_city("الرياض")
+    print("%-26s | OK       | %d match(es): %s" % (
+        "geocoding an ambiguous name", len(many), ", ".join(p["label"] for p in many[:4])))
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("geocoding an ambiguous name", exc))
+try:
+    import inspect
+    source = inspect.getsource(bot.show_tools)
+    has_weather = "tool:weather" in source
+    print("%-26s | %s | the tools screen offers the weather button" % (
+        "weather button in tools", "OK      " if has_weather else "FAIL    "))
+except Exception as exc:
+    print("%-26s | FAIL     | %s" % ("weather button in tools", exc))
+
+print("\ncommit on disk:", os.environ.get("GITHUB_SHA", "unknown"))
 
 
 if __name__ == "__main__":

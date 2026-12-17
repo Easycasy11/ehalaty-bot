@@ -866,6 +866,7 @@ def fake_geocode(name):
 
 
 bot.fetch_weather = fake_fetch_weather
+_real_geocode = bot.geocode_city
 bot.geocode_city = fake_geocode
 
 _mark = len(OUT)
@@ -962,6 +963,29 @@ _before_points = dict(BALANCE)
 _mark = len(OUT)
 cb("tool:weather", MEMBER)
 check("27n the weather tool moves no points", dict(BALANCE) == _before_points, BALANCE)
+
+# three places share a name: the member must be able to tell the buttons apart
+class _GeoReply:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def json(self):
+        return self._payload
+
+
+_real_get = bot.requests.get
+bot.requests.get = lambda *a, **k: _GeoReply({"results": [
+    {"name": "الرياض", "country": "المملكة العربية السعودية", "country_code": "SA",
+     "admin1": "منطقة الرياض", "latitude": 24.68, "longitude": 46.72},
+    {"name": "الرياض", "country": "مصر", "country_code": "EG",
+     "admin1": "محافظة كفر الشيخ", "latitude": 31.24, "longitude": 30.94},
+    {"name": "الرياض", "country": "مصر", "country_code": "EG",
+     "admin1": "محافظة الدقهلية", "latitude": 31.15, "longitude": 31.73},
+]})
+_labels = [p["label"] for p in _real_geocode("الرياض")]
+bot.requests.get = _real_get
+check("27o places that share a name never become two identical buttons",
+      len(_labels) == 3 and len(set(_labels)) == 3 and all(_labels), _labels)
 
 WEATHER.clear()
 bot.WEATHER_CACHE.clear()

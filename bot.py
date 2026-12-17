@@ -2131,7 +2131,7 @@ def show_tools(chat_id, message_id, tg_user):
                "💵 سعر الدولار مقابل الجنيه\n"
                "🔳 QR code لأي لينك أو نص\n"
                "🧮 حاسبة سريعة\n"
-               "🌤️ الطقس في محافظتك\n"
+               "🌤️ الطقس في أي مدينة\n"
                "⏰ تذكير شخصي"))
     kb = [[{"text": tr("📖 آية اليوم"), "callback_data": "tool:ayah"},
            {"text": tr("💵 سعر الدولار"), "callback_data": "tool:rate"}],
@@ -2210,22 +2210,45 @@ def geocode_city(name):
         params={"name": name, "count": WEATHER_MATCHES, "language": "ar", "format": "json"},
         timeout=15,
     )
-    results = (response.json() or {}).get("results") or []
-    places = []
-    for item in results:
-        label = (item.get("name") or "").strip()
-        country = (item.get("country") or "").strip()
-        admin = (item.get("admin1") or "").strip()
-        if not label or item.get("latitude") is None or item.get("longitude") is None:
+    raw = (response.json() or {}).get("results") or []
+    items = []
+    for item in raw:
+        name = (item.get("name") or "").strip()
+        if not name or item.get("latitude") is None or item.get("longitude") is None:
             continue
-        if item.get("country_code") != "EG":
-            # keep it short but unambiguous: the city, then where it is
-            tail = country or admin
-            if tail and tail not in label:
-                label = "%s، %s" % (label, tail)
-        places.append({"label": label[:60], "lat": float(item["latitude"]),
-                       "lon": float(item["longitude"])})
+        items.append({"name": name,
+                      "country": (item.get("country") or "").strip(),
+                      "admin": _short_admin(item.get("admin1")),
+                      "lat": float(item["latitude"]), "lon": float(item["longitude"])})
+    places, seen = [], set()
+    for it in items:
+        # the city alone when it is the only place by that name, otherwise the
+        # city and where it is, then the smaller district, then the coordinates:
+        # two places that share a name must never become buttons the member
+        # cannot tell apart
+        candidates = [it["name"]] if len(items) == 1 else []
+        if it["country"]:
+            candidates.append("%s، %s" % (it["name"], it["country"]))
+        if it["admin"]:
+            candidates.append("%s، %s، %s" % (it["name"], it["admin"], it["country"])
+                              if it["country"] else "%s، %s" % (it["name"], it["admin"]))
+        if it["country"] and it["admin"]:
+            candidates.append("%s (%s)" % ("%s، %s" % (it["name"], it["country"]), it["admin"]))
+        label = next((c for c in candidates if c not in seen), None)
+        if label is None:
+            label = "%s (%.1f, %.1f)" % (it["name"], it["lat"], it["lon"])
+        seen.add(label)
+        places.append({"label": label[:60], "lat": it["lat"], "lon": it["lon"]})
     return places
+
+
+def _short_admin(admin):
+    """'محافظة أسيوط' -> 'أسيوط', so a button stays readable."""
+    text = (admin or "").replace("\u200e", "").replace("\u200f", "").strip()
+    for prefix in ("محافظة ", "منطقة ", "ولاية ", "Governorate of ", "Province of "):
+        if text.startswith(prefix):
+            text = text[len(prefix):].strip()
+    return text
 
 
 def fetch_weather(lat, lon):

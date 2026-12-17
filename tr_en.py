@@ -479,8 +479,8 @@ EN = {
         "🔄 Change city",
     "🔙 الطقس":
         "🔙 Weather",
-    "🧰 <b>أدوات يومية</b>\n\nكلها مجانية، مفيش أي تكلفة شهرية:\n📖 آية اليوم\n💵 سعر الدولار مقابل الجنيه\n🔳 QR code لأي لينك أو نص\n🧮 حاسبة سريعة\n🌤️ الطقس في محافظتك\n⏰ تذكير شخصي":
-        "🧰 <b>Daily tools</b>\n\nAll free, nothing monthly:\n📖 Verse of the day\n💵 Dollar price in pounds\n🔳 QR code for any link or text\n🧮 Quick calculator\n🌤️ Weather in your governorate\n⏰ Personal reminder",
+    "🧰 <b>أدوات يومية</b>\n\nكلها مجانية، مفيش أي تكلفة شهرية:\n📖 آية اليوم\n💵 سعر الدولار مقابل الجنيه\n🔳 QR code لأي لينك أو نص\n🧮 حاسبة سريعة\n🌤️ الطقس في أي مدينة\n⏰ تذكير شخصي":
+        "🧰 <b>Daily tools</b>\n\nAll free, nothing monthly:\n📖 Verse of the day\n💵 Dollar price in pounds\n🔳 QR code for any link or text\n🧮 Quick calculator\n🌤️ Weather in any city\n⏰ Personal reminder",
     "صافي":
         "Clear",
     "صافي تقريبًا":

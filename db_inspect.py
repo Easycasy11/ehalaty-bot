@@ -14,10 +14,30 @@ import bot
 NAME = (os.environ.get("FUNC") or "").strip()
 
 
+def show_triggers(table):
+    """Every trigger on a table, with the source of the function it runs."""
+    rows = bot.store._all(
+        "select t.tgname, pg_get_triggerdef(t.oid) as def, p.oid::regprocedure::text as fn,"
+        " pg_get_functiondef(p.oid) as source"
+        " from pg_trigger t join pg_class c on c.oid = t.tgrelid"
+        " join pg_proc p on p.oid = t.tgfoid"
+        " where c.relname = %s and not t.tgisinternal order by t.tgname", (table,))
+    if not rows:
+        print("no triggers on %s" % table)
+    for row in rows:
+        print("=====", row["tgname"])
+        print(row["def"])
+        print(row["source"])
+        print()
+
+
 def main():
     if not NAME:
         print("FUNC is required")
         return 1
+    if NAME.startswith("trigger:"):
+        show_triggers(NAME.split(":", 1)[1])
+        return 0
     rows = bot.store._all(
         "select p.oid::regprocedure::text as signature, pg_get_functiondef(p.oid) as source"
         " from pg_proc p join pg_namespace n on n.oid = p.pronamespace"

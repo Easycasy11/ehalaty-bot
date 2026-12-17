@@ -37,9 +37,9 @@ def main():
     show("claims", store.my_claims(profile["id"], 20))
 
     for title, sql in (
-        ("points ledger", "select kind, points, note, created_at from public.points_ledger"
+        ("points ledger", "select delta, reason, kind, created_at from public.points_ledger"
                           " where user_id = %s order by created_at desc limit 10"),
-        ("stars payments", "select telegram_payment_charge_id, package_points, amount_stars,"
+        ("stars payments", "select telegram_payment_charge_id, package, points, stars, currency,"
                            " created_at from public.bot_payments where user_id = %s"
                            " order by created_at desc limit 5"),
         ("listings owned", "select id, title, status, reward_points, slots_taken, slots_total"

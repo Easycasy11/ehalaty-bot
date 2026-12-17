@@ -59,11 +59,12 @@ class FakeStore:
     def ensure_user(self, tg_id, username=None, first_name=None):
         uid = {555001: "u1", 555002: "u2", 555003: "u3"}.get(tg_id, "u1")
         return {"id": uid, "display_name": first_name or "عضو", "points": BALANCE.get(uid, 100),
-                "invite_code": "FBA7FC77", "is_banned": False, "language": "ar"}
+                "invite_code": "FBA7FC77", "is_banned": False, "language": "ar",
+                "is_test": uid in TEST_IDS or tg_id in TEST_IDS}
 
     def profile(self, user_id):
         return {"id": user_id, "display_name": "عضو", "points": BALANCE.get(user_id, 100),
-                "language": "ar"}
+                "language": "ar", "is_test": user_id in TEST_IDS}
 
     def create_listing(self, user_id, kind, title, ref, action, reward, slots=1):
         if self.fail_with:
@@ -252,6 +253,8 @@ def fetch_usd_egp():
 
 bot.fetch_ayah = fetch_ayah
 bot.fetch_usd_egp = fetch_usd_egp
+
+TEST_IDS = set()
 
 MEMBER = {"id": 555001, "username": "tester", "first_name": "محمد"}
 OWNER = {"id": 555002, "username": "owner", "first_name": "صاحب الإعلان"}
@@ -802,6 +805,20 @@ start = len(OUT)
 msg("/stars", MEMBER)
 check("21l a member cannot read the sales totals", "للمسؤول بس" in "\n".join(texts(start)),
       texts(start)[-1][:120])
+
+# ------------------------------- a test account is a normal member to the bot
+# Marking the seeded sampleuser profiles is_test must never reach the bot's own
+# behaviour: a flagged account that opens the bot gets exactly what anyone gets.
+TEST_IDS.add(555001)
+_mark = len(OUT)
+cb("menu", MEMBER)
+_body = "\n".join(texts(_mark))
+check("25a a test-flagged account still gets the menu", "رصيدي" in _body or "أهلاً" in _body, _body[:150])
+_prof = bot.get_profile(555001, MEMBER)
+check("25b and is still looked up like anyone else", bool(_prof) and _prof.get("is_test") is True, _prof)
+TEST_IDS.discard(555001)
+check("25c the bot itself never filters members by the test flag",
+      "is_test" not in open("bot.py", encoding="utf-8").read())
 
 # ------------------------------------------- the test environment has its own base
 check("23g a production token talks to the production Bot API",

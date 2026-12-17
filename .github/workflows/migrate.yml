@@ -12,6 +12,7 @@ on:
       - "sql/bot_economy_raise_all.sql"
       - "sql/bot_broadcast.sql"
       - "sql/bot_stars.sql"
+      - "sql/bot_test_accounts.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -38,3 +39,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_economy_raise_all.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_broadcast.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_stars.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_test_accounts.sql

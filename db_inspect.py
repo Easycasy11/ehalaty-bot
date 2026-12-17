@@ -29,6 +29,22 @@ def main():
         print("=====", row["signature"])
         print(row["source"])
         print()
+    if NAME == "admin_stats":
+        # The site renders these numbers, so print them as an admin would see them.
+        admin = bot.store._one("select user_id from public.admins order by created_at limit 1")
+        if not admin:
+            print("no admin row, so admin_stats cannot be called here")
+            return 0
+        print("===== admin_stats() called as admin", admin["user_id"])
+        try:
+            with bot.store.conn().cursor() as cur:
+                cur.execute("select set_config('request.jwt.claims', %s, false)",
+                            ('{"sub": "%s", "role": "authenticated"}' % admin["user_id"],))
+                cur.execute("select public.admin_stats() as stats")
+                print(dict(cur.fetchone())["stats"])
+                bot.store.conn().rollback()
+        except Exception as exc:
+            print("call failed:", exc)
     return 0
 
 

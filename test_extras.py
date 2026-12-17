@@ -19,6 +19,7 @@ TRANSLATE = {}
 STALE_ROWS = []
 LINKED = {}
 NOTIFY_OFF = set()
+MEMBER_CODES = {}
 POSTED = {}
 NUDGE_ROWS = []
 NUDGED = set()
@@ -72,7 +73,8 @@ class FakeStore:
 
     def profile(self, user_id):
         return {"id": user_id, "display_name": "عضو", "points": BALANCE.get(user_id, 100),
-                "language": "ar", "is_test": user_id in TEST_IDS}
+                "language": "ar", "is_test": user_id in TEST_IDS,
+                "member_code": MEMBER_CODES.get(user_id)}
 
     def create_listing(self, user_id, kind, title, ref, action, reward, slots=1):
         if self.fail_with:
@@ -125,6 +127,28 @@ class FakeStore:
     # claims left on an ad that stayed paused
     def close_stale_paused_claims(self, days=None, limit=50):
         return list(STALE_ROWS)
+
+    # the short member number
+    def member_by_code(self, code):
+        for uid, num in MEMBER_CODES.items():
+            if num == int(code):
+                return self.profile(uid)
+        return None
+
+    def members_page(self, offset=0, limit=10):
+        rows = []
+        for uid, num in sorted(MEMBER_CODES.items(), key=lambda kv: kv[1])[offset:offset + limit]:
+            row = self.profile(uid)
+            rows.append({"id": uid, "member_code": num, "display_name": row["display_name"],
+                         "points": row["points"], "is_banned": False})
+        return rows
+
+    def members_total(self):
+        return len(MEMBER_CODES)
+
+    def add_points(self, user_id, amount, reason, kind="grant"):
+        BALANCE[user_id] = BALANCE.get(user_id, 100) + int(amount)
+        return {"points": BALANCE[user_id]}
 
     # members whose Telegram blocked the bot
     def mark_notify_off(self, user_id):
@@ -1159,6 +1183,65 @@ STALE_ROWS.append({"claim_id": "c2", "claimant_id": "u2", "listing_id": "l2",
 check("30e and it picks up a claim that became due since", bot.close_stale_claims_sweep(today="2026-12-19") == 1, "")
 STALE_ROWS.clear()
 bot.STALE_CLAIM_SWEEP["day"] = None
+
+# ------------------------------------------- the short member number
+MEMBER_CODES.clear()
+MEMBER_CODES["u1"] = 1042
+MEMBER_CODES["u2"] = 1043
+BALANCE.clear()
+BALANCE["u1"] = 1000
+BALANCE["u2"] = 70
+
+_mark = len(OUT)
+msg("/id", MEMBER)
+_body = "\n".join(texts(_mark))
+check("32a /id shows the member's own number and balance",
+      "1042" in _body and "1,000" in _body, _body[:150])
+
+_mark = len(OUT)
+cb("balance", MEMBER)
+check("32b the balance screen carries the number too", "1042" in "\n".join(texts(_mark)),
+      texts(_mark)[:200])
+
+_mark = len(OUT)
+msg("/members", OWNER)
+_body = "\n".join(texts(_mark))
+check("32c the admin list is number · name · points",
+      "1042" in _body and "1043" in _body and "نقطة" in _body, _body[:200])
+
+_mark = len(OUT)
+cb("mem:find", OWNER)
+msg("1042", OWNER)
+_body = "\n".join(texts(_mark))
+check("32d searching by the number finds that member",
+      "1042" in _body and "1,000" in _body, _body[:200])
+
+_mark = len(OUT)
+cb("mem:add:1042", OWNER)
+msg("500", OWNER)
+_body = "\n".join(texts(_mark))
+check("32e the confirm screen shows the balance before and after",
+      "500" in _body and "1,000" in _body and "1,500" in _body, _body[:250])
+
+_mark = len(OUT)
+cb("mem:ok:1042:500", OWNER)
+_body = "\n".join(texts(_mark))
+check("32f confirming adds the points once", BALANCE["u1"] == 1500, BALANCE["u1"])
+check("32g and the member is told about it", "اتضاف لرصيدك" in _body, _body[:200])
+
+_mark = len(OUT)
+cb("mem:page:0", MEMBER)
+check("32h a member who is not an admin gets nothing", "للمسؤول" in "\n".join(texts(_mark)),
+      texts(_mark)[:150])
+
+_before = BALANCE["u1"]
+_mark = len(OUT)
+cb("mem:ok:9999:500", OWNER)
+check("32i a number nobody has moves nothing", BALANCE["u1"] == _before
+      and "مفيش عضو" in "\n".join(texts(_mark)), texts(_mark)[:150])
+
+MEMBER_CODES.clear()
+BALANCE.clear()
 
 # ------------------------------------------- a member who blocked the bot
 NOTIFY_OFF.clear()

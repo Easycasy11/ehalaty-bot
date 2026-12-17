@@ -18,7 +18,7 @@ import psycopg2.extras
 
 from store import StoreError
 
-PROFILE_COLS = "id, display_name, points, invite_code, is_banned, telegram_username, language"
+PROFILE_COLS = ("id, display_name, points, invite_code, is_banned, telegram_username, language, member_code")
 
 
 class PgStore:
@@ -353,6 +353,23 @@ class PgStore:
                    " lat = excluded.lat, lon = excluded.lon, updated_at = now()",
                    (user_id, city, float(lat), float(lon)))
         return True
+
+    # ---------- the short member number ----------
+    def member_by_code(self, code):
+        return self._one("select %s from public.profiles where member_code = %%s" % PROFILE_COLS, (code,))
+
+    def members_page(self, offset=0, limit=10):
+        return self._all("select id, member_code, display_name, points, is_banned"
+                         " from public.profiles order by member_code"
+                         " offset %s limit %s", (offset, limit))
+
+    def members_total(self):
+        row = self._one("select count(*) as n from public.profiles", None)
+        return int((row or {}).get("n") or 0)
+
+    def add_points(self, user_id, amount, reason, kind="grant"):
+        return self._one("select * from public.bot_add_points(%s, %s, %s, %s)",
+                         (user_id, amount, reason, kind))
 
     # ---------- members whose Telegram blocked the bot ----------
     def mark_notify_off(self, user_id):

@@ -2,6 +2,54 @@
 # Key = the Arabic text used in the code, value = the English text.
 # A missing key falls back to the Arabic, so a gap never shows an empty message.
 EN = {
+    "\n⛔ الحساب موقوف":
+        "\n⛔ This account is suspended",
+    "%s · %s · <b>%s</b> نقطة":
+        "%s · %s · <b>%s</b> points",
+    "اكتب رقم من 1 لـ %s.":
+        "Type a number from 1 to %s.",
+    "التالي ▶️":
+        "Next ▶️",
+    "المعرف رقم. ابعت الرقم بس.":
+        "The member number is digits. Send the number only.",
+    "مش قادر أضيف النقاط دلوقتي. جرّب تاني.":
+        "I cannot add the points right now. Try again.",
+    "مفيش أعضاء في الصفحة دي.":
+        "No members on this page.",
+    "مفيش عضو بالمعرف %s.":
+        "No member with number %s.",
+    "منحة من الأدمن":
+        "Admin grant",
+    "◀️ السابق":
+        "◀️ Back",
+    "✅ <b>اتضافت %s نقطة</b>\n\n%s · المعرف %s\nرصيده دلوقتي <b>%s</b> نقطة.":
+        "✅ <b>%s points added</b>\n\n%s · number %s\nHis balance is now <b>%s</b> points.",
+    "✅ <b>تأكيد</b>\n\nهتضيف <b>%s</b> نقطة للعضو <b>%s</b> (%s).\nرصيده دلوقتي <b>%s</b>، وبعد الإضافة <b>%s</b>.":
+        "✅ <b>Confirm</b>\n\nYou will add <b>%s</b> points to member <b>%s</b> (%s).\nHis balance is <b>%s</b> now, and <b>%s</b> after.",
+    "✅ أيوه، ضيف":
+        "✅ Yes, add them",
+    "➕ <b>إضافة نقاط للعضو %s</b>\n\nاكتب عدد النقاط، مثلاً 500.":
+        "➕ <b>Add points to member %s</b>\n\nType the number of points, like 500.",
+    "➕ أضف كمان":
+        "➕ Add more",
+    "➕ أضف نقاط":
+        "➕ Add points",
+    "🆔 <b>معرف العضو: %s</b>\n\n👤 %s\n💰 الرصيد: <b>%s</b> نقطة%s":
+        "🆔 <b>Member number: %s</b>\n\n👤 %s\n💰 Balance: <b>%s</b> points%s",
+    "🆔 معرفك: <b>%s</b>\n":
+        "🆔 Your number: <b>%s</b>\n",
+    "🆔 معرفك: <b>%s</b>\n💰 رصيدك: <b>%s</b> نقطة":
+        "🆔 Your number: <b>%s</b>\n",
+    "🎁 <b>اتضاف لرصيدك %s نقطة</b>\n\nرصيدك دلوقتي <b>%s</b> نقطة.":
+        "🎁 <b>%s points were added to your balance</b>\n\nYour balance is now <b>%s</b> points.",
+    "👥 <b>الأعضاء</b> — %s عضو\n":
+        "👥 <b>Members</b> — %s in total\n",
+    "👥 الأعضاء":
+        "👥 Members",
+    "🔎 <b>اكتب معرف العضو</b>\n\nرقم زي 1042.":
+        "🔎 <b>Type the member number</b>\n\nA number like 1042.",
+    "🔎 بحث بالمعرف":
+        "🔎 Find by number",
     "\n\n🔔 <b>إشعارات البوت كانت متوقفة عندك</b>\nيعني ممكن تكون رسايل من البوت ماحصلتكش. دوس تحت عشان تفتح البوت تاني.":
         "\n\n🔔 <b>Your bot notifications were off</b>\nSo you may have missed messages from the bot. Tap below to open the bot again.",
     "🔔 افتح البوت":

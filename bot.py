@@ -809,6 +809,173 @@ def show_card(chat_id, message_id, listing_id, tg_user):
     edit(chat_id, message_id, text, kb)
 
 
+# ------------------------------------------------------ the short member number
+# A member's number is a label for people to say out loud: "add 500 points to
+# member 1042". Everything inside the bot keeps using the profile id, so points,
+# the ledger and claims never depend on it.
+MEMBERS_PAGE = 10
+MAX_GRANT = 100000
+
+
+def code_text(value):
+    """A member number is typed by people, so never 1,042."""
+    try:
+        return str(int(value))
+    except (TypeError, ValueError):
+        return "—"
+
+
+def member_card_text(row):
+    return (tr("🆔 <b>معرف العضو: %s</b>\n\n👤 %s\n💰 الرصيد: <b>%s</b> نقطة%s")
+            % (code_text(row.get("member_code")), html.escape(row.get("display_name") or tr("عضو")),
+               _num(row.get("points") or 0), tr("\n⛔ الحساب موقوف") if row.get("is_banned") else ""))
+
+
+def show_members(chat_id, message_id, tg_user, offset=0):
+    """The admin's list: number, name, points."""
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للمسؤول بس."))
+        return
+    try:
+        rows = store.members_page(offset=offset, limit=MEMBERS_PAGE)
+        total = store.members_total()
+    except StoreError as exc:
+        log.error("members_page failed: %s", exc)
+        rows, total = [], 0
+    lines = [tr("👥 <b>الأعضاء</b> — %s عضو\n") % _num(total)]
+    for row in rows:
+        lines.append(tr("%s · %s · <b>%s</b> نقطة")
+                     % (code_text(row.get("member_code")),
+                        html.escape((row.get("display_name") or "")[:28]),
+                        _num(row.get("points") or 0)))
+    if not rows:
+        lines.append(tr("مفيش أعضاء في الصفحة دي."))
+    kb = [[{"text": tr("🔎 بحث بالمعرف"), "callback_data": "mem:find"}]]
+    nav = []
+    if offset > 0:
+        nav.append({"text": tr("◀️ السابق"), "callback_data": "mem:page:%s" % max(0, offset - MEMBERS_PAGE)})
+    if offset + MEMBERS_PAGE < total:
+        nav.append({"text": tr("التالي ▶️"), "callback_data": "mem:page:%s" % (offset + MEMBERS_PAGE)})
+    if nav:
+        kb.append(nav)
+    kb.append(back_row())
+    edit(chat_id, message_id, "\n".join(lines), kb)
+
+
+def ask_member_code(chat_id, message_id, tg_user):
+    if not is_bot_admin(tg_user):
+        return
+    SESSIONS[chat_id] = {"step": "mem_find"}
+    edit(chat_id, message_id, tr("🔎 <b>اكتب معرف العضو</b>\n\nرقم زي 1042."),
+         [[{"text": tr("👥 الأعضاء"), "callback_data": "mem:page:0"}], back_row()])
+
+
+def handle_member_code(chat_id, tg_user, text):
+    if not is_bot_admin(tg_user):
+        return
+    digits = normalise_digits((text or "").strip())
+    if not digits.isdigit():
+        send(chat_id, tr("المعرف رقم. ابعت الرقم بس."),
+             [[{"text": tr("🔎 بحث بالمعرف"), "callback_data": "mem:find"}], back_row()])
+        return
+    SESSIONS.pop(chat_id, None)
+    show_member_card(chat_id, None, tg_user, int(digits))
+
+
+def show_member_card(chat_id, message_id, tg_user, code):
+    if not is_bot_admin(tg_user):
+        return
+    try:
+        row = store.member_by_code(code)
+    except StoreError as exc:
+        log.error("member_by_code failed: %s", exc)
+        row = None
+    if not row:
+        text = tr("مفيش عضو بالمعرف %s.") % code_text(code)
+        kb = [[{"text": tr("🔎 بحث بالمعرف"), "callback_data": "mem:find"}], back_row()]
+    else:
+        text = member_card_text(row)
+        kb = [[{"text": tr("➕ أضف نقاط"), "callback_data": "mem:add:%s" % code}],
+              [{"text": tr("🔎 بحث بالمعرف"), "callback_data": "mem:find"}],
+              back_row()]
+    if message_id:
+        edit(chat_id, message_id, text, kb)
+    else:
+        send(chat_id, text, kb)
+
+
+def ask_points_amount(chat_id, message_id, tg_user, code):
+    if not is_bot_admin(tg_user):
+        return
+    SESSIONS[chat_id] = {"step": "mem_amount", "code": code}
+    edit(chat_id, message_id,
+         tr("➕ <b>إضافة نقاط للعضو %s</b>\n\nاكتب عدد النقاط، مثلاً 500.") % code_text(code),
+         [[{"text": tr("إلغاء"), "callback_data": "mem:show:%s" % code}], back_row()])
+
+
+def handle_points_amount(chat_id, tg_user, text):
+    if not is_bot_admin(tg_user):
+        return
+    session = SESSIONS.get(chat_id) or {}
+    code = session.get("code")
+    amount = normalise_digits((text or "").strip())
+    if not amount.isdigit() or not (0 < int(amount) <= MAX_GRANT):
+        send(chat_id, tr("اكتب رقم من 1 لـ %s.") % _num(MAX_GRANT),
+             [[{"text": tr("إلغاء"), "callback_data": "mem:show:%s" % code}], back_row()])
+        return
+    SESSIONS.pop(chat_id, None)
+    try:
+        row = store.member_by_code(code)
+    except StoreError:
+        row = None
+    if not row:
+        send(chat_id, tr("مفيش عضو بالمعرف %s.") % code_text(code),
+             [[{"text": tr("👥 الأعضاء"), "callback_data": "mem:page:0"}], back_row()])
+        return
+    amount = int(amount)
+    send(chat_id,
+         tr("✅ <b>تأكيد</b>\n\nهتضيف <b>%s</b> نقطة للعضو <b>%s</b> (%s).\n"
+            "رصيده دلوقتي <b>%s</b>، وبعد الإضافة <b>%s</b>.")
+         % (_num(amount), code_text(code), html.escape(row.get("display_name") or ""),
+            _num(row.get("points") or 0), _num((row.get("points") or 0) + amount)),
+         [[{"text": tr("✅ أيوه، ضيف"), "callback_data": "mem:ok:%s:%s" % (code, amount)}],
+          [{"text": tr("إلغاء"), "callback_data": "mem:show:%s" % code}]])
+
+
+def grant_points(chat_id, message_id, tg_user, code, amount):
+    """The admin adds points to a member found by their short number.
+
+    The move itself is the database's own admin grant, so the ledger stays the
+    single record of where points came from."""
+    if not is_bot_admin(tg_user):
+        return
+    try:
+        row = store.member_by_code(code)
+    except StoreError:
+        row = None
+    if not row or amount <= 0:
+        edit(chat_id, message_id, tr("مفيش عضو بالمعرف %s.") % code_text(code),
+             [[{"text": tr("👥 الأعضاء"), "callback_data": "mem:page:0"}], back_row()])
+        return
+    try:
+        store.add_points(row["id"], amount, tr("منحة من الأدمن"), "grant")
+    except StoreError as exc:
+        log.error("add_points failed for member %s: %s", code, exc)
+        edit(chat_id, message_id, "⚠️ " + tr("مش قادر أضيف النقاط دلوقتي. جرّب تاني."), [back_row()])
+        return
+    fresh = store.profile(row["id"]) or row
+    log.info("admin grant: %s points to member %s (%s)", amount, code, row["id"])
+    edit(chat_id, message_id,
+         tr("✅ <b>اتضافت %s نقطة</b>\n\n%s · المعرف %s\nرصيده دلوقتي <b>%s</b> نقطة.")
+         % (_num(amount), html.escape(row.get("display_name") or ""), code_text(code),
+            _num(fresh.get("points") or 0)),
+         [[{"text": tr("➕ أضف كمان"), "callback_data": "mem:add:%s" % code}],
+          [{"text": tr("👥 الأعضاء"), "callback_data": "mem:page:0"}], back_row()])
+    notify(row["id"], tr("🎁 <b>اتضاف لرصيدك %s نقطة</b>\n\nرصيدك دلوقتي <b>%s</b> نقطة.")
+           % (_num(amount), _num(fresh.get("points") or 0)),
+           [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}]])
+
+
 def show_balance(chat_id, message_id, tg_user):
     profile = get_profile(chat_id, tg_user)
     if not profile:
@@ -822,6 +989,8 @@ def show_balance(chat_id, message_id, tg_user):
     active = [m for m in mine if m.get("status") == "active"]
     text = (tr("💰 <b>رصيدك: %s نقطة</b>\n\n"
             "إعلاناتك الشغالة: %s\n") % (fresh.get("points", 0), len(active)))
+    if fresh.get("member_code"):
+        text += tr("🆔 معرفك: <b>%s</b>\n") % code_text(fresh["member_code"])
     if mine:
         text += "\n" + "\n".join(
             tr("%s %s · %s نقطة · %s") % (TYPE_ICON.get(m.get("type"), "•"), html.escape(m.get("title") or ""),
@@ -849,6 +1018,8 @@ def show_balance(chat_id, message_id, tg_user):
     for m in mine[:5]:
         kb.append([{"text": "⚙️ %s" % (m.get("title") or "")[:30], "callback_data": "manage:%s" % m["id"]}])
     kb.append([{"text": tr("➕ انشر إعلان"), "callback_data": "new"}])
+    if is_bot_admin(tg_user):
+        kb.append([{"text": tr("👥 الأعضاء"), "callback_data": "mem:page:0"}])
     kb.append(back_row())
     edit(chat_id, message_id, text, kb)
 
@@ -1848,6 +2019,12 @@ def handle_text(chat_id, text, tg_user):
         return
     if step == "translate":
         handle_translate_text(chat_id, tg_user, text)
+        return
+    if step == "mem_find":
+        handle_member_code(chat_id, tg_user, text)
+        return
+    if step == "mem_amount":
+        handle_points_amount(chat_id, tg_user, text)
         return
 
     if step == "title":
@@ -3782,6 +3959,21 @@ def on_callback(cb):
         answer_cb(cb_id)
         pick_weather_place(chat_id, message_id, parts[1] if len(parts) > 1 else "0", tg_user)
         return
+    if head == "mem":
+        answer_cb(cb_id)
+        sub = parts[1] if len(parts) > 1 else ""
+        num = lambda i: int(parts[i]) if len(parts) > i and parts[i].isdigit() else 0
+        if sub == "page":
+            show_members(chat_id, message_id, tg_user, num(2))
+        elif sub == "find":
+            ask_member_code(chat_id, message_id, tg_user)
+        elif sub == "show":
+            show_member_card(chat_id, message_id, tg_user, num(2))
+        elif sub == "add":
+            ask_points_amount(chat_id, message_id, tg_user, num(2))
+        elif sub == "ok":
+            grant_points(chat_id, message_id, tg_user, num(2), num(3))
+        return
     if head == "tool":
         answer_cb(cb_id)
         tool_screen(chat_id, message_id, parts[1] if len(parts) > 1 else "", tg_user)
@@ -3897,7 +4089,7 @@ def is_group(message):
     return ((message.get("chat") or {}).get("type") or "private") in GROUP_TYPES
 
 
-BOT_COMMANDS = ("start", "help", "language", "lang", "balance", "invite")
+BOT_COMMANDS = ("start", "help", "language", "lang", "balance", "invite", "id", "members")
 
 
 def command_for_bot(text):
@@ -3998,6 +4190,17 @@ def on_message(message):
             show_stars_stats(chat_id)
         else:
             send(chat_id, tr("الأمر ده للمسؤول بس."))
+        return
+    if text.startswith("/id"):
+        profile = get_profile(chat_id, tg_user)
+        if profile:
+            fresh = store.profile(profile["id"]) or profile
+            send(chat_id, tr("🆔 معرفك: <b>%s</b>\n💰 رصيدك: <b>%s</b> نقطة")
+                 % (code_text(fresh.get("member_code")), _num(fresh.get("points") or 0)),
+                 main_menu())
+        return
+    if text.startswith("/members"):
+        show_members(chat_id, None, tg_user, 0)
         return
     if text.startswith("/help"):
         send(chat_id, tr("الأوامر: /start للقائمة، /balance للرصيد، /invite للينك الإحالة."))

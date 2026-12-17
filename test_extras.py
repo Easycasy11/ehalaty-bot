@@ -803,6 +803,13 @@ msg("/stars", MEMBER)
 check("21l a member cannot read the sales totals", "للمسؤول بس" in "\n".join(texts(start)),
       texts(start)[-1][:120])
 
+# ------------------------------------------- the test environment has its own base
+check("23g a production token talks to the production Bot API",
+      bot.api_base("123:ABC") == "https://api.telegram.org/bot123:ABC/", bot.api_base("123:ABC"))
+check("23h the test environment keeps its /test/ prefix",
+      bot.api_base("123:ABC", True) == "https://api.telegram.org/bot123:ABC/test/",
+      bot.api_base("123:ABC", True))
+
 # --------------------------------------------- inline keyboards stay well formed
 # Telegram answers 400 "expected an Array of InlineKeyboardButton" to a flat list
 # of buttons, and the member then gets nothing at all. Real member 8126933830 hit

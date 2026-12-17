@@ -26,7 +26,17 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("ehalaty-bot")
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-API = "https://api.telegram.org/bot%s/" % TOKEN
+
+
+def api_base(token, test_env=False):
+    """The Bot API root. Telegram's test environment lives under /test/.
+
+    A token from @BotFather inside the test environment only answers there, and
+    a production token is unknown there, so the two can never be mixed up."""
+    return "https://api.telegram.org/bot%s%s/" % (token, "/test" if test_env else "")
+
+
+API = api_base(TOKEN, os.environ.get("TELEGRAM_TEST", "") not in ("", "0", "false", "no"))
 SITE = os.environ.get("SITE_URL", "https://easy-cash-exchange.surge.sh").rstrip("/")
 PAGE = 5
 MAX_SLOTS = 500  # matches the listings_slots_check constraint in the database (1..500)

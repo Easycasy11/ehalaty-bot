@@ -87,6 +87,26 @@ def call(method, **payload):
     return None
 
 
+def kb_rows(keyboard):
+    """Telegram wants a list of rows, and every row a list of buttons.
+
+    A flat list of buttons, or a row mixed with bare buttons, comes back from
+    the API as 400 "expected an Array of InlineKeyboardButton" and the member
+    gets nothing at all. Normalise here so one wrong shape can't silence a
+    message."""
+    if not keyboard:
+        return None
+    rows = []
+    for item in keyboard:
+        if item is None:
+            continue
+        row = list(item) if isinstance(item, (list, tuple)) else [item]
+        row = [button for button in row if isinstance(button, dict)]
+        if row:
+            rows.append(row)
+    return rows or None
+
+
 def send(chat_id, text, keyboard=None, disable_preview=True):
     payload = {
         "chat_id": chat_id,
@@ -94,23 +114,26 @@ def send(chat_id, text, keyboard=None, disable_preview=True):
         "parse_mode": "HTML",
         "disable_web_page_preview": disable_preview,
     }
-    if keyboard:
-        payload["reply_markup"] = {"inline_keyboard": keyboard}
+    rows = kb_rows(keyboard)
+    if rows:
+        payload["reply_markup"] = {"inline_keyboard": rows}
     return call("sendMessage", **payload)
 
 
 def send_photo(chat_id, file_id, caption, keyboard=None):
     payload = {"chat_id": chat_id, "photo": file_id, "caption": localise(caption[:1000]), "parse_mode": "HTML"}
-    if keyboard:
-        payload["reply_markup"] = {"inline_keyboard": keyboard}
+    rows = kb_rows(keyboard)
+    if rows:
+        payload["reply_markup"] = {"inline_keyboard": rows}
     return call("sendPhoto", **payload)
 
 
 def edit(chat_id, message_id, text, keyboard=None):
     payload = {"chat_id": chat_id, "message_id": message_id, "text": localise(text), "parse_mode": "HTML",
                "disable_web_page_preview": True}
-    if keyboard:
-        payload["reply_markup"] = {"inline_keyboard": keyboard}
+    rows = kb_rows(keyboard)
+    if rows:
+        payload["reply_markup"] = {"inline_keyboard": rows}
     return call("editMessageText", **payload)
 
 
@@ -832,7 +855,7 @@ def submit_proof(chat_id, tg_user, text, photo_file_id=None):
     SESSIONS.pop(chat_id, None)
     send(chat_id, tr("✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. "
                   "ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتتحول لك."),
-         [{"text": tr("💰 رصيدي"), "callback_data": "balance"}, back_row()])
+         [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}], back_row()])
     notify_new_claim(claim, profile)
     return True
 
@@ -1140,7 +1163,7 @@ def review(chat_id, message_id, claim_id, tg_user, approve):
              % (name, title), [[{"text": tr("🔙 رصيدي"), "callback_data": "balance"}]])
         notify(claim["claimant_id"],
                tr("❌ <b>اترفض إثباتك</b> على «%s»\n\nلو شايف إن ده غلط، كلّم صاحب الإعلان.") % title,
-               [{"text": tr("🧾 مطالباتي"), "callback_data": "myclaims"}])
+               [[{"text": tr("🧾 مطالباتي"), "callback_data": "myclaims"}]])
         return
     try:
         store.approve_claim(claim_id, profile["id"])
@@ -1164,7 +1187,7 @@ def review(chat_id, message_id, claim_id, tg_user, approve):
          [[{"text": tr("📥 المستني"), "callback_data": "inbox"}, {"text": tr("🔙 رصيدي"), "callback_data": "balance"}]])
     notify(claim["claimant_id"],
            tr("🎉 <b>اتقبل إثباتك</b> على «%s»\n\nاتضاف لرصيدك <b>%s نقطة</b>.") % (title, reward),
-           [{"text": tr("💰 رصيدي"), "callback_data": "balance"}])
+           [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}]])
 
 
 def show_my_claims(chat_id, message_id, tg_user):

@@ -803,6 +803,44 @@ msg("/stars", MEMBER)
 check("21l a member cannot read the sales totals", "للمسؤول بس" in "\n".join(texts(start)),
       texts(start)[-1][:120])
 
+# --------------------------------------------- inline keyboards stay well formed
+# Telegram answers 400 "expected an Array of InlineKeyboardButton" to a flat list
+# of buttons, and the member then gets nothing at all. Real member 8126933830 hit
+# exactly that twice on 2026-12-17 when he sent his proof.
+flat = bot.kb_rows([{"text": "a", "callback_data": "x"}, {"text": "b", "callback_data": "y"}])
+check("23a a flat list of buttons becomes one row each",
+      flat == [[{"text": "a", "callback_data": "x"}], [{"text": "b", "callback_data": "y"}]], flat)
+mixed = bot.kb_rows([{"text": "a", "callback_data": "x"}, bot.back_row()])
+check("23b a bare button mixed with a row is wrapped into its own row",
+      mixed == [[{"text": "a", "callback_data": "x"}], bot.back_row()], mixed)
+check("23c a proper keyboard is left alone",
+      bot.kb_rows([[{"text": "a"}], [{"text": "b"}]]) == [[{"text": "a"}], [{"text": "b"}]])
+check("23d no keyboard stays no keyboard", bot.kb_rows([]) is None and bot.kb_rows(None) is None)
+shapes = [k.get("inline_keyboard") for k in KEYBOARDS if (k or {}).get("inline_keyboard")]
+broken = [rows for rows in shapes
+          if not all(isinstance(row, list) and row and all(isinstance(b, dict) for b in row)
+                     for row in rows)]
+check("23e every keyboard this run sent is a list of rows of buttons",
+      not broken and bool(shapes), broken[:1] or "%d keyboards" % len(shapes))
+# The safety net in send/edit makes a wrong shape harmless, but the call sites
+# should still say what they mean. This catches a new flat keyboard at the source.
+import ast as _ast
+_source = open("bot.py", encoding="utf-8").read()
+_flat = []
+for _node in _ast.walk(_ast.parse(_source)):
+    if not (isinstance(_node, _ast.Call) and isinstance(_node.func, _ast.Name)
+            and _node.func.id in ("send", "edit", "send_photo", "notify")):
+        continue
+    _kb = _node.args[2] if len(_node.args) >= 3 else next(
+        (k.value for k in _node.keywords if k.arg == "keyboard"), None)
+    if not isinstance(_kb, _ast.List):
+        continue
+    _kinds = {"row" if isinstance(e, _ast.List) else ("call" if isinstance(e, _ast.Call) else "bare")
+              for e in _kb.elts}
+    if "bare" in _kinds:
+        _flat.append(_node.lineno)
+check("23f no call site passes a flat list of buttons", not _flat, _flat)
+
 bot.call = _real_call
 
 # ------------------------------------------------- database errors reach the member

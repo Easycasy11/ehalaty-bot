@@ -3,6 +3,7 @@ same rules as the SQL functions (slots, holds, refunds). Prints a PASS/FAIL list
 import bot
 
 OUT = []
+KEYBOARDS = []
 POINTS = {}
 CLAIMS = {}
 LISTINGS = []
@@ -236,6 +237,7 @@ def fake_call(method, **payload):
         return {"status": status, "user": {"id": payload.get("user_id")}}
     if method in ("sendMessage", "editMessageText", "sendPhoto"):
         OUT.append(payload.get("text") or payload.get("caption") or "")
+        KEYBOARDS.append(payload.get("reply_markup") or {})
     return {"message_id": 1}
 
 
@@ -398,6 +400,19 @@ def run():
     check("5c stale button on a missing listing is handled", "مش موجود" in t, t[:80])
     t = msg("/start", NEW)
     check("5e start still shows the menu", "أهلاً بيك" in t or "اختار" in t, t[:80])
+
+    # ------------------------------------------------- keyboard shapes
+    # Telegram answers 400 "expected an Array of InlineKeyboardButton" to a flat
+    # list of buttons and the member then gets nothing at all.
+    bad = []
+    for markup in KEYBOARDS:
+        rows = (markup or {}).get("inline_keyboard")
+        if not rows:
+            continue
+        if not isinstance(rows, list) or not all(
+                isinstance(row, list) and row and all(isinstance(b, dict) for b in row) for row in rows):
+            bad.append(rows)
+    check("5f every inline keyboard is a list of rows of buttons", not bad and bool(KEYBOARDS), bad[:1] or "%d keyboards" % len(KEYBOARDS))
 
     # ---------------------------------------------------------------- report
     print("=== QA RESULTS ===")

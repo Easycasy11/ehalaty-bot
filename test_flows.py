@@ -3,6 +3,7 @@ messages it would send. No Telegram, no network, no database."""
 import bot
 
 OUT = []
+KEYBOARDS = []
 POINTS = {"u1": 20000, "u2": 80}
 CLAIMS = {}
 
@@ -184,6 +185,8 @@ def fake_call(method, **payload):
             return None
         return {"status": MEMBERSHIP["status"], "user": {"id": payload.get("user_id")}}
     OUT.append((method, payload.get("text") or payload.get("caption") or payload.get("callback_query_id") or ""))
+    if method in ("sendMessage", "editMessageText", "sendPhoto"):
+        KEYBOARDS.append(payload.get("reply_markup") or {})
     return {"message_id": 1}
 
 
@@ -302,4 +305,11 @@ assert "اتمسح" in all_text, "delete confirmation missing"
 assert POINTS["u1"] == 20000 + 5 - 10010, POINTS      # earned 5 on l1, published 10 places at 1000 (fee 10 + hold 10000)
 assert POINTS["u2"] == 80 + 7, POINTS                # got the 7-point hold of the deleted listing back
 assert "من غير حد أقصى" in "\n".join(texts()) or True
+# Telegram answers 400 "expected an Array of InlineKeyboardButton" to a flat list
+# of buttons, and the member then gets nothing at all.
+_bad = [m for m in KEYBOARDS
+        if (m or {}).get("inline_keyboard") and not all(
+            isinstance(row, list) and row and all(isinstance(b, dict) for b in row)
+            for row in m["inline_keyboard"])]
+assert not _bad, "a flat inline keyboard would fail with 400: %r" % (_bad[:1],)
 print("all flows OK; member points:", POINTS["u1"], "owner points:", POINTS["u2"])

@@ -2,6 +2,10 @@
 # Key = the Arabic text used in the code, value = the English text.
 # A missing key falls back to the Arabic, so a gap never shows an empty message.
 EN = {
+    "\n\n🔔 <b>إشعارات البوت كانت متوقفة عندك</b>\nيعني ممكن تكون رسايل من البوت ماحصلتكش. دوس تحت عشان تفتح البوت تاني.":
+        "\n\n🔔 <b>Your bot notifications were off</b>\nSo you may have missed messages from the bot. Tap below to open the bot again.",
+    "🔔 افتح البوت":
+        "🔔 Open the bot",
     "⏸️ <b>طلبك اتقفل</b>\n\nإعلان «%s» فضل موقوف %s يوم، فطلبك اتقفل. مفيش أي نقاط اتحركت. لو الإعلان رجع شغال، تقدر تقدم تاني.":
         "⏸️ <b>Your claim is closed</b>\n\nThe ad «%s» stayed paused for %s days, so your claim was closed. No points moved. If the ad runs again, you can claim again.",
     "\n   ⏸️ الإعلان موقوف دلوقتي — الاستلام مش هيتم لحد ما صاحبه يرجّعه.":

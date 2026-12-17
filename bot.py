@@ -82,6 +82,51 @@ def auto_note():
 LAST_ERROR = {"value": None}
 
 
+NOTIFY_OFF_CACHE = set()   # Telegram ids this process already marked
+SEND_METHODS = ("sendMessage", "sendPhoto", "editMessageText", "editMessageCaption")
+
+
+def note_blocked(method, payload, description):
+    """A 403 "bot was blocked by the user" means that member cannot be reached.
+
+    The bot has no way to tell him anything until he opens it again, so the fact
+    is kept and shown once on his balance screen with a button that opens the
+    bot."""
+    if method not in SEND_METHODS or "blocked" not in (description or "").lower():
+        return
+    try:
+        chat_id = int(payload.get("chat_id"))
+    except (TypeError, ValueError):
+        return
+    if chat_id <= 0 or chat_id in NOTIFY_OFF_CACHE:
+        return
+    try:
+        profile = store.linked_profile(chat_id) or {}
+        if profile.get("id"):
+            store.mark_notify_off(profile["id"])
+            NOTIFY_OFF_CACHE.add(chat_id)
+            log.info("notify off: %s blocked the bot, marked", chat_id)
+    except StoreError as exc:
+        log.warning("notify off: could not mark %s: %s", chat_id, exc)
+
+
+def note_reachable(chat_id):
+    """A message that went through means he is reachable again."""
+    try:
+        chat_id = int(chat_id)
+    except (TypeError, ValueError):
+        return
+    if chat_id not in NOTIFY_OFF_CACHE:
+        return
+    NOTIFY_OFF_CACHE.discard(chat_id)
+    try:
+        profile = store.linked_profile(chat_id) or {}
+        if profile.get("id"):
+            store.clear_notify_off(profile["id"])
+    except StoreError as exc:
+        log.warning("notify off: could not clear %s: %s", chat_id, exc)
+
+
 def call(method, **payload):
     LAST_ERROR["value"] = None
     for attempt in range(3):
@@ -89,9 +134,12 @@ def call(method, **payload):
             r = requests.post(API + method, json=payload, timeout=40)
             data = r.json()
             if data.get("ok"):
+                if method in SEND_METHODS:
+                    note_reachable(payload.get("chat_id"))
                 return data.get("result")
             log.warning("%s failed: %s", method, data)
             LAST_ERROR["value"] = str(data.get("description") or "")
+            note_blocked(method, payload, LAST_ERROR["value"])
             if data.get("error_code") == 429:
                 time.sleep(int((data.get("parameters") or {}).get("retry_after", 3)))
                 continue
@@ -784,7 +832,17 @@ def show_balance(chat_id, message_id, tg_user):
         text += tr("\nمفيش إعلانات ليك لسه.")
     if pending:
         text += tr("\n\n📥 عندك <b>%s</b> إثبات مستني موافقتك.") % len(pending)
+    try:
+        notify_off = store.notify_off(fresh["id"])
+    except Exception as exc:  # a cosmetic line must never break the balance screen
+        log.warning("balance: could not read the notify state: %s", exc)
+        notify_off = False
+    if notify_off:
+        text += tr("\n\n🔔 <b>إشعارات البوت كانت متوقفة عندك</b>\n"
+                   "يعني ممكن تكون رسايل من البوت ماحصلتكش. دوس تحت عشان تفتح البوت تاني.")
     kb = []
+    if notify_off:
+        kb.append([{"text": tr("🔔 افتح البوت"), "url": "https://t.me/EhalatyaiBot"}])
     if pending:
         kb.append([{"text": tr("📥 الطلبات المستنية (%s)") % len(pending), "callback_data": "inbox"}])
     kb.append([{"text": tr("🧾 مطالباتي"), "callback_data": "myclaims"}])

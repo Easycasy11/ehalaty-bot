@@ -354,6 +354,19 @@ class PgStore:
                    (user_id, city, float(lat), float(lon)))
         return True
 
+    # ---------- members whose Telegram blocked the bot ----------
+    def mark_notify_off(self, user_id):
+        self._exec("insert into public.bot_notify_off (user_id, blocked_at) values (%s, now())"
+                   " on conflict (user_id) do update set blocked_at = now()", (user_id,))
+        return True
+
+    def clear_notify_off(self, user_id):
+        self._exec("delete from public.bot_notify_off where user_id = %s", (user_id,))
+        return True
+
+    def notify_off(self, user_id):
+        return bool(self._one("select 1 from public.bot_notify_off where user_id = %s", (user_id,)))
+
     # ---------- claims left on an ad that stayed paused ----------
     def close_stale_paused_claims(self, days=None, limit=50):
         return self._all("select * from public.close_stale_paused_claims(%s, %s)", (days, limit))

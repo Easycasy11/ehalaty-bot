@@ -17,6 +17,8 @@ KV = {}
 WEATHER = {}
 TRANSLATE = {}
 STALE_ROWS = []
+LINKED = {}
+NOTIFY_OFF = set()
 POSTED = {}
 NUDGE_ROWS = []
 NUDGED = set()
@@ -104,6 +106,9 @@ class FakeStore:
         return None
 
     def linked_profile(self, tg_id):
+        uid = LINKED.get(tg_id)
+        if uid:
+            return {"id": uid}
         return None
 
     def telegram_id_for(self, user_id):
@@ -120,6 +125,24 @@ class FakeStore:
     # claims left on an ad that stayed paused
     def close_stale_paused_claims(self, days=None, limit=50):
         return list(STALE_ROWS)
+
+    # members whose Telegram blocked the bot
+    def mark_notify_off(self, user_id):
+        NOTIFY_OFF.add(user_id)
+        return True
+
+    def clear_notify_off(self, user_id):
+        NOTIFY_OFF.discard(user_id)
+        return True
+
+    def notify_off(self, user_id):
+        return user_id in NOTIFY_OFF
+
+    def my_listings(self, user_id):
+        return []
+
+    def pending_claims(self, owner_id, limit=20):
+        return []
 
     # translate: the characters used today
     def translate_chars_today(self, user_id, day):
@@ -1136,6 +1159,30 @@ STALE_ROWS.append({"claim_id": "c2", "claimant_id": "u2", "listing_id": "l2",
 check("30e and it picks up a claim that became due since", bot.close_stale_claims_sweep(today="2026-12-19") == 1, "")
 STALE_ROWS.clear()
 bot.STALE_CLAIM_SWEEP["day"] = None
+
+# ------------------------------------------- a member who blocked the bot
+NOTIFY_OFF.clear()
+bot.NOTIFY_OFF_CACHE.clear()
+LINKED[555001] = "u1"
+bot.note_blocked("sendMessage", {"chat_id": 555001}, "Forbidden: bot was blocked by the user")
+check("31a a send blocked by the member marks him", "u1" in NOTIFY_OFF, NOTIFY_OFF)
+bot.note_blocked("sendMessage", {"chat_id": 555002}, "Bad Request: chat not found")
+check("31b any other send failure marks nobody", "u2" not in NOTIFY_OFF, NOTIFY_OFF)
+_mark = len(OUT)
+cb("balance", MEMBER)
+_body = "\n".join(texts(_mark))
+_kb = (KEYBOARDS[-1] or {}).get("inline_keyboard") or []
+check("31c the balance screen says the notifications were off, with a way back to the bot",
+      "إشعارات البوت" in _body
+      and any((b.get("url") or "").endswith("EhalatyaiBot") for row in _kb for b in row),
+      (_body[-200:], _kb))
+bot.note_reachable(555001)
+check("31d a message that goes through clears the mark", "u1" not in NOTIFY_OFF, NOTIFY_OFF)
+_mark = len(OUT)
+cb("balance", MEMBER)
+check("31e and the line is gone again", "إشعارات البوت" not in "\n".join(texts(_mark)),
+      texts(_mark)[-150:])
+LINKED.clear()
 
 # ------------------------------------------- the daily channel post and the nudge
 import datetime as _datetime

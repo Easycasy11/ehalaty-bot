@@ -214,6 +214,16 @@ class FakeStore:
     def set_language(self, user_id, lang):
         LANG_SAVED[user_id] = lang
 
+    # members whose Telegram blocked the bot
+    def mark_notify_off(self, user_id):
+        return True
+
+    def clear_notify_off(self, user_id):
+        return True
+
+    def notify_off(self, user_id):
+        return False
+
     def setting(self, key, default=None):
         return {"gate_enabled": 1}.get(key, default)
 

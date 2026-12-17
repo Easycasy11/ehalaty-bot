@@ -11,7 +11,8 @@ import sys
 
 import bot
 
-TG_ID = int(os.environ.get("TG_ID", "0") or 0)
+TG_ID = int(os.environ.get("TG_ID", "0") or 0) if (os.environ.get("TG_ID") or "").strip().isdigit() else 0
+RECENT = (os.environ.get("TG_ID") or "").strip().lower() in ("recent", "claims")
 
 
 def show(title, rows):
@@ -23,6 +24,16 @@ def show(title, rows):
 
 
 def main():
+    store = bot.store
+    if RECENT:
+        show("recent claims", store._all(
+            "select c.id, c.status, c.created_at, c.reviewed_at, l.title, l.reward_points,"
+            " p.display_name as claimant, o.display_name as owner"
+            " from public.claims c join public.listings l on l.id = c.listing_id"
+            " join public.profiles p on p.id = c.claimant_id"
+            " join public.profiles o on o.id = l.owner_id"
+            " order by c.created_at desc limit 10", None))
+        return 0
     if not TG_ID:
         print("TG_ID is required")
         return 1

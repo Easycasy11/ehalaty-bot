@@ -841,6 +841,49 @@ for _node in _ast.walk(_ast.parse(_source)):
         _flat.append(_node.lineno)
 check("23f no call site passes a flat list of buttons", not _flat, _flat)
 
+# ------------------------------------ an edit to a photo message still reaches the member
+# A claim notification carries the proof image, so the owner presses its buttons
+# on a photo message and Telegram refuses editMessageText with "there is no text
+# in the message to edit". Real member 8225031459 hit that twice on 2026-12-17.
+_fake_call = bot.call
+
+
+def _photo_edit_refused(method, **payload):
+    if method == "editMessageText":
+        bot.LAST_ERROR["value"] = "Bad Request: there is no text in the message to edit"
+        return None
+    if method == "editMessageCaption":
+        OUT.append((method, payload.get("caption") or ""))
+        return {"message_id": 1}
+    OUT.append((method, payload.get("text") or ""))
+    return {"message_id": 1}
+
+
+bot.call = _photo_edit_refused
+_mark = len(OUT)
+bot.edit(555001, 7, "✅ وافقت", [[{"text": "x", "callback_data": "y"}]])
+check("24a a refused text edit is retried as a caption edit",
+      bool(OUT[_mark:]) and OUT[_mark:][0][0] == "editMessageCaption", OUT[_mark:])
+
+
+def _nothing_editable(method, **payload):
+    if method == "editMessageText":
+        bot.LAST_ERROR["value"] = "Bad Request: there is no text in the message to edit"
+        return None
+    if method == "editMessageCaption":
+        bot.LAST_ERROR["value"] = "Bad Request: there is no caption in the message to edit"
+        return None
+    OUT.append((method, payload.get("text") or ""))
+    return {"message_id": 1}
+
+
+bot.call = _nothing_editable
+_mark = len(OUT)
+bot.edit(555001, 7, "✅ وافقت", [[{"text": "x", "callback_data": "y"}]])
+check("24b when the message cannot be edited at all, the screen is sent as a new message",
+      bool(OUT[_mark:]) and OUT[_mark:][-1][0] == "sendMessage", OUT[_mark:])
+bot.call = _fake_call
+
 bot.call = _real_call
 
 # ------------------------------------------------- database errors reach the member

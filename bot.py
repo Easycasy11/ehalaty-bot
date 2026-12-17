@@ -69,7 +69,11 @@ def auto_note():
 
 
 # ---------------------------------------------------------------- telegram io
+LAST_ERROR = {"value": None}
+
+
 def call(method, **payload):
+    LAST_ERROR["value"] = None
     for attempt in range(3):
         try:
             r = requests.post(API + method, json=payload, timeout=40)
@@ -77,6 +81,7 @@ def call(method, **payload):
             if data.get("ok"):
                 return data.get("result")
             log.warning("%s failed: %s", method, data)
+            LAST_ERROR["value"] = str(data.get("description") or "")
             if data.get("error_code") == 429:
                 time.sleep(int((data.get("parameters") or {}).get("retry_after", 3)))
                 continue
@@ -134,7 +139,26 @@ def edit(chat_id, message_id, text, keyboard=None):
     rows = kb_rows(keyboard)
     if rows:
         payload["reply_markup"] = {"inline_keyboard": rows}
-    return call("editMessageText", **payload)
+    result = call("editMessageText", **payload)
+    error = LAST_ERROR["value"] or ""
+    if result is None and "no text in the message to edit" in error:
+        # The member pressed a button under a photo (a claim notification carries
+        # the proof image), so the same words belong in the caption.
+        caption = dict(payload)
+        caption["caption"] = caption.pop("text")
+        caption.pop("disable_web_page_preview", None)
+        result = call("editMessageCaption", **caption)
+        error = LAST_ERROR["value"] or ""
+        if result is not None:
+            log.info("edit: message %s in %s has no text, its caption was edited instead", message_id, chat_id)
+            return result
+    if result is None and error and ("no caption in the message" in error
+                                     or "message to edit not found" in error
+                                     or "message can't be edited" in error):
+        log.info("edit: message %s in %s cannot be edited (%s), sending it as a new message",
+                 message_id, chat_id, error)
+        return send(chat_id, text, keyboard)
+    return result
 
 
 def answer_cb(cb_id, text=None, alert=False):

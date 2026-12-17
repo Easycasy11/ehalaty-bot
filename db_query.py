@@ -27,7 +27,9 @@ def main():
             print("refusing: the statement contains %r" % word.strip())
             return 1
     try:
-        rows = bot.store._all(sql, None)
+        # psycopg2 reads a bare % as a placeholder even with no parameters, so a
+        # literal % in the query (like ilike '%point%') has to be doubled
+        rows = bot.store._all(sql.replace("%", "%%"), None)
     except Exception as exc:
         print("query failed: %s" % exc)
         return 1

@@ -4,6 +4,7 @@ points contest and group protection. No Telegram, no network, no database.
 Run: python3 test_extras.py
 """
 import datetime
+import time
 
 import bot
 
@@ -378,6 +379,19 @@ def fetch_usd_egp():
 bot.fetch_ayah = fetch_ayah
 bot.fetch_usd_egp = fetch_usd_egp
 
+CRYPTO = {"fetches": 0, "fail": False,
+          "prices": {"BTC": 45145.0, "TON": 0.75553, "ETH": 1472.48}}
+
+
+def fetch_crypto_prices():
+    CRYPTO["fetches"] += 1
+    if CRYPTO["fail"]:
+        raise ValueError("both sources down")
+    return {"prices": dict(CRYPTO["prices"]), "source": "CoinGecko"}
+
+
+bot.fetch_crypto_prices = fetch_crypto_prices
+
 TEST_IDS = set()
 
 MEMBER = {"id": 555001, "username": "tester", "first_name": "محمد"}
@@ -435,6 +449,59 @@ check("3a dollar rate is shown", "47.85" in body and "open.er-api.com" in body, 
 cb("tool:rate", MEMBER)
 check("3b the rate is fetched once a day", STORE.rate_fetches == 1, STORE.rate_fetches)
 check("3c the rate is cached in the database", KV.get("usd_egp", {}).get("rate") == 47.85, KV.get("usd_egp"))
+
+mark = len(OUT)
+cb("tool:rate", MEMBER)
+body = "\n".join(texts(mark))
+check("3d crypto prices ride on the dollar screen",
+      all(word in body for word in ("العملات الرقمية", "BTC", "TON", "ETH")), body[:400])
+check("3e the dollar line is untouched",
+      "1 دولار = <b>47.85</b> جنيه" in body and "open.er-api.com" in body, body[:300])
+check("3f each coin in dollars and pounds",
+      "$45,145" in body and "2,160,188" in body and "36.15" in body, body)
+check("3g crypto fetched once and cached", CRYPTO["fetches"] == 1, CRYPTO["fetches"])
+check("3h the crypto cache is in the database", "prices" in (KV.get("crypto_prices") or {}),
+      KV.get("crypto_prices"))
+
+plain_linked = STORE.linked_profile
+
+
+def english_linked(tg_id):
+    row = plain_linked(tg_id) or {"id": "u1"}
+    return dict(row, language="en")
+
+
+def russian_linked(tg_id):
+    row = plain_linked(tg_id) or {"id": "u1"}
+    return dict(row, language="ru")
+
+
+STORE.linked_profile = english_linked
+mark = len(OUT)
+cb("tool:rate", MEMBER)
+body = "\n".join(texts(mark))
+check("3i the crypto block speaks English",
+      "Crypto" in body and "EGP" in body and "refreshed every 10 minutes" in body, body[:400])
+STORE.linked_profile = russian_linked
+mark = len(OUT)
+cb("tool:rate", MEMBER)
+body = "\n".join(texts(mark))
+check("3i2 the crypto block speaks Russian",
+      "Криптовалюты" in body and "обновляется каждые 10 минут" in body, body[:400])
+STORE.linked_profile = plain_linked
+bot.set_lang("ar")
+
+KV["crypto_prices"] = {"at": time.time() - 1800, "source": "CoinGecko",
+                       "prices": {"BTC": 44000.0, "TON": 0.75, "ETH": 1400.0}}
+bot.CRYPTO_CACHE.update(at=0.0, prices={}, source=None, stale=False)
+CRYPTO["fail"] = True
+mark = len(OUT)
+cb("tool:rate", MEMBER)
+body = "\n".join(texts(mark))
+check("3j a dead source shows the last known price and its time",
+      "44,000" in body and "آخر أسعار معروفة" in body, body[:400])
+check("3k the dollar line survives a crypto outage", "47.85" in body, body[:200])
+CRYPTO["fail"] = False
 
 mark = len(OUT)
 cb("tool:qr", MEMBER)

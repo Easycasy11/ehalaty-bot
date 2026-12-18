@@ -109,6 +109,12 @@ def main():
     except Exception as exc:
         line("tool: usd/egp", "FAIL", str(exc))
     try:
+        coins = bot.fetch_crypto_prices()
+        line("tool: crypto", "OK" if coins and coins.get("prices") else "FAIL",
+             "%s %s" % (coins.get("source"), coins.get("prices")))
+    except Exception as exc:
+        line("tool: crypto", "FAIL", str(exc))
+    try:
         url = bot.qr_image_url("https://t.me/EhalatyaiBot")
         import urllib.request
         with urllib.request.urlopen(url, timeout=15) as resp:

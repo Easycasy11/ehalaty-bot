@@ -2558,6 +2558,14 @@ AYAH_REFS = ["2:255", "94:5", "94:6", "3:139", "2:286", "65:3", "13:28", "8:46",
              "63:9", "64:11", "76:8", "90:4"]
 AYAH_CACHE = {"day": None, "row": None}
 RATE_CACHE = {"day": None, "rate": None, "updated": None}
+# Crypto sits on the same screen as the dollar. Ten minutes of cache keeps the
+# keyless free sources far below their limits, and the last known prices are kept
+# so an outage shows an old price with the time it was taken instead of an error.
+CRYPTO_CACHE = {"at": 0.0, "prices": {}, "source": None, "stale": False, "retry_at": 0.0}
+CRYPTO_TTL = 600
+CRYPTO_COINS = (("BTC", "bitcoin", "XXBTZUSD"),
+                ("TON", "the-open-network", "TONUSD"),
+                ("ETH", "ethereum", "XETHZUSD"))
 
 
 def local_now():
@@ -2643,6 +2651,113 @@ def usd_egp():
     except Exception as exc:
         log.warning("rate cache write failed: %s", exc)
     return RATE_CACHE
+
+
+def fetch_crypto_prices():
+    """BTC/TON/ETH in USD from two sources that need no key: CoinGecko first,
+    Kraken when CoinGecko does not answer. Raises when both fail."""
+    try:
+        r = requests.get("https://api.coingecko.com/api/v3/simple/price",
+                         params={"ids": ",".join(coin[1] for coin in CRYPTO_COINS),
+                                 "vs_currencies": "usd"}, timeout=8)
+        data = r.json() or {}
+        prices = {}
+        for code, cg_id, _ in CRYPTO_COINS:
+            usd = (data.get(cg_id) or {}).get("usd")
+            if usd:
+                prices[code] = float(usd)
+        if prices:
+            return {"prices": prices, "source": "CoinGecko"}
+        log.warning("coingecko answered without prices")
+    except Exception as exc:
+        log.warning("coingecko failed: %s", exc)
+    r = requests.get("https://api.kraken.com/0/public/Ticker",
+                     params={"pair": ",".join(coin[2] for coin in CRYPTO_COINS)}, timeout=8)
+    data = (r.json() or {}).get("result") or {}
+    prices = {}
+    for code, _, pair in CRYPTO_COINS:
+        last = (data.get(pair) or {}).get("c") or []
+        if last:
+            prices[code] = float(last[0])
+    if not prices:
+        raise ValueError("no crypto price in either answer")
+    return {"prices": prices, "source": "Kraken"}
+
+
+def crypto_prices():
+    """BTC/TON/ETH in USD, cached for ten minutes in memory and in the database.
+    When both sources are down the last known prices come back marked stale."""
+    now = time.time()
+    if CRYPTO_CACHE["prices"] and now - CRYPTO_CACHE["at"] < CRYPTO_TTL:
+        return CRYPTO_CACHE
+    if CRYPTO_CACHE["prices"] and now < CRYPTO_CACHE.get("retry_at", 0):
+        return CRYPTO_CACHE
+    try:
+        cached = store.kv_get("crypto_prices") or {}
+    except Exception as exc:
+        log.warning("crypto cache read failed: %s", exc)
+        cached = {}
+    if not isinstance(cached, dict):
+        cached = {}
+    if cached.get("prices") and now - float(cached.get("at") or 0) < CRYPTO_TTL:
+        CRYPTO_CACHE.update(at=float(cached["at"]), prices=cached["prices"],
+                            source=cached.get("source"), stale=False)
+        return CRYPTO_CACHE
+    try:
+        fresh = fetch_crypto_prices()
+    except Exception as exc:
+        log.warning("crypto fetch failed: %s", exc)
+        if cached.get("prices"):
+            # Two dead sources cost every tap a long wait, so leave them alone
+            # for two minutes and keep showing the last known prices.
+            CRYPTO_CACHE.update(at=float(cached.get("at") or 0), prices=cached["prices"],
+                                source=cached.get("source"), stale=True,
+                                retry_at=now + 120)
+            return CRYPTO_CACHE
+        return None
+    CRYPTO_CACHE.update(at=now, prices=fresh["prices"], source=fresh["source"], stale=False)
+    try:
+        store.kv_set("crypto_prices", {"at": now, "prices": fresh["prices"],
+                                       "source": fresh["source"]})
+    except Exception as exc:
+        log.warning("crypto cache write failed: %s", exc)
+    return CRYPTO_CACHE
+
+
+def money(value):
+    """45083.2 -> 45,083 ; 1472.48 -> 1,472 ; 0.75553 -> 0.7555"""
+    value = float(value)
+    if value >= 1000:
+        return "{:,.0f}".format(value)
+    if value >= 1:
+        return "{:,.2f}".format(value)
+    return "{:.4f}".format(value)
+
+
+def crypto_block(rate):
+    """The crypto part of the dollar screen: the dollar price of each coin and the
+    same in pounds, on the same message as the dollar rate."""
+    data = crypto_prices()
+    text = tr("\n\n₿ <b>العملات الرقمية</b>")
+    if not data:
+        return text + tr("\n⚠️ مش قادر أجيب أسعار العملات الرقمية دلوقتي.")
+    egp = float((rate or {}).get("rate") or 0)
+    for code, _, _ in CRYPTO_COINS:
+        usd = (data.get("prices") or {}).get(code)
+        if not usd:
+            continue
+        if egp:
+            text += tr("\n• %s: <b>$%s</b> ≈ <b>%s</b> جنيه") % (code, money(usd), money(usd * egp))
+        else:
+            text += "\n• %s: <b>$%s</b>" % (code, money(usd))
+    taken = datetime.datetime.fromtimestamp(float(data.get("at") or 0), CAIRO).strftime("%H:%M")
+    if data.get("stale"):
+        text += tr("\n\n⚠️ المصدر مش رادّ دلوقتي، دي آخر أسعار معروفة من %s.") % taken
+    else:
+        text += tr("\n\nالمصدر: %s، بيتحدث كل %s دقايق") % (data.get("source") or "CoinGecko",
+                                                          CRYPTO_TTL // 60)
+        text += tr("\nآخر تحديث: %s") % taken
+    return text
 
 
 def qr_image_url(text):
@@ -3172,6 +3287,7 @@ def tool_screen(chat_id, message_id, which, tg_user):
         if updated:
             text += tr("\nآخر تحديث من المصدر: %s") % html.escape(updated)
         text += tr("\n\nالسعر بيتحدث مرة كل يوم.")
+        text += crypto_block(data)
         edit(chat_id, message_id, text, [[{"text": tr("🔄 تحديث"), "callback_data": "tool:rate"}], back_row()])
         return
     if which == "qr":

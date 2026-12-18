@@ -1,0 +1,41 @@
+name: notify-member
+
+# One message from the bot to one member, by their short number.
+# Dry by default: apply=yes sends it and prints what Telegram answered.
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "Member number, like 1042"
+        required: true
+      text:
+        description: "The exact text to send"
+        required: true
+      apply:
+        description: "false = preview only, true = send it"
+        required: true
+        default: "false"
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: send
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          CODE: ${{ github.event.inputs.code }}
+          TEXT: ${{ github.event.inputs.text }}
+          APPLY: ${{ github.event.inputs.apply }}
+        run: python3 notify_member.py

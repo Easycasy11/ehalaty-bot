@@ -49,6 +49,7 @@ def recipients(store):
         "  from public.bot_links b join public.profiles p on p.id = b.user_id"
         " where b.telegram_id is not null"
         "   and not coalesce(p.is_test, false)"
+        "   and p.merged_into is null"
         "   and not exists (select 1 from public.bot_broadcast_log g"
         "                    where g.campaign = %s and g.user_id = p.id)"
         "   and not exists (select 1 from public.bot_broadcast_log g"

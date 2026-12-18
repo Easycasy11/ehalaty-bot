@@ -1653,6 +1653,100 @@ check("24l the key table is locked down and in the migrations",
       "enable row level security" in open("sql/bot_ai.sql", encoding="utf-8").read()
       and "sql/bot_ai.sql" in open(".github/workflows/migrate.yml", encoding="utf-8").read(), "")
 
+# ---------------------------------------------------------------- the member-facing AI
+import time as _time
+
+
+def reset_ai(enabled=False, translate=False):
+    AI_KEY.update({"value": SECRET_KEY, "provider": "google", "ok_at": None, "error": None})
+    SETTINGS.pop("ai_replies_enabled", None)
+    SETTINGS.pop("ai_translate_enabled", None)
+    if enabled:
+        SETTINGS["ai_replies_enabled"] = 1
+    if translate:
+        SETTINGS["ai_translate_enabled"] = 1
+    bot.AI_STATE.update({"key": None, "loaded_at": 0.0, "cooldown_until": 0.0})
+    bot.AI_USAGE.update({"minute": [], "hour": [], "members": {}})
+
+
+answer = AiRequests(status=200, payload={"candidates": [{"content": {"parts": [{"text": "ok answer"}]}}]})
+
+reset_ai(enabled=False)
+bot.requests = answer
+start = len(OUT)
+bot.on_message({"chat": {"id": 555001, "type": "private"},
+                "from": MEMBER, "text": "how do I publish an ad"})
+off = "\n".join(texts(start))
+check("25a with the switch off the member gets the ordinary reply and the model is not called",
+      answer.calls == 0 and "ok answer" not in off and off.strip() != "", (answer.calls, off[:60]))
+
+reset_ai(enabled=True)
+bot.requests = answer
+start = len(OUT)
+bot.on_message({"chat": {"id": 555001, "type": "private"},
+                "from": MEMBER, "text": "how do I publish an ad"})
+on = "\n".join(texts(start))
+check("25b with the switch on a plain question gets a labelled automatic answer",
+      answer.calls == 1 and "ok answer" in on and "\u0631\u062f \u0622\u0644\u064a" in on, on[:160])
+
+reset_ai(enabled=True)
+handoff_req = AiRequests(status=200, payload={"candidates": [{"content": {"parts": [{"text": "ok answer"}]}}]})
+bot.requests = handoff_req
+start = len(OUT)
+bot.on_message({"chat": {"id": 555001, "type": "private"},
+                "from": MEMBER, "text": "\u0639\u0627\u064a\u0632 \u0627\u0639\u0631\u0641 \u0646\u0642\u0627\u0637\u064a"})
+handed = "\n".join(texts(start))
+check("25c a question about points goes to the owner and is never answered by the model",
+      handoff_req.calls == 0 and "\u0648\u0635\u0644\u062a\u0646\u064a" in handed
+      and "\u0645\u062d\u062a\u0627\u062c\u0629 \u062a\u062f\u062e\u0644\u0643" in handed,
+      (answer.calls, handed[:160]))
+
+reset_ai(enabled=True)
+bot.requests = answer
+tokens = [bot.ai_take_token(777) for _ in range(bot.AI_REPLY_PER_MEMBER_HOUR + 1)]
+check("25d a member has a hard cap on automatic answers",
+      all(tokens[:bot.AI_REPLY_PER_MEMBER_HOUR]) and tokens[-1] is False, tokens[-3:])
+
+reset_ai(enabled=True)
+bot.AI_STATE["cooldown_until"] = _time.time() + 60
+paused_req = AiRequests(status=200, payload={"candidates": [{"content": {"parts": [{"text": "ok answer"}]}}]})
+bot.requests = paused_req
+start = len(OUT)
+bot.on_message({"chat": {"id": 555001, "type": "private"},
+                "from": MEMBER, "text": "how do I publish an ad"})
+paused = "\n".join(texts(start))
+check("25e a spent quota falls back to the ordinary reply instead of failing",
+      paused_req.calls == 0 and paused.strip() != "" and "ok answer" not in paused, paused[:80])
+
+reset_ai(translate=True)
+bot.requests = AiRequests(status=200, payload={"candidates": [{"content": {"parts": [{"text": "translated"}]}}]})
+real_mymemory = bot.mymemory_translate
+bot.mymemory_translate = lambda *a, **k: (_ for _ in ()).throw(ValueError("down"))
+try:
+    out, via = bot.translate_phrase("hello", "en", "ar")
+finally:
+    bot.mymemory_translate = real_mymemory
+check("25f translation falls back to the owner's key when the free provider is down",
+      out == "translated" and via == "ai", (out, via))
+
+reset_ai(translate=False)
+bot.mymemory_translate = lambda *a, **k: (_ for _ in ()).throw(ValueError("down"))
+try:
+    raised = None
+    try:
+        bot.translate_phrase("hello", "en", "ar")
+    except Exception as exc:
+        raised = type(exc).__name__
+finally:
+    bot.mymemory_translate = real_mymemory
+check("25g with the translation switch off the failure is still reported honestly",
+      raised == "ValueError", raised)
+
+reset_ai(enabled=True)
+bot.requests = real_requests
+check("25h the model is never asked about money even with the switch on",
+      bot.ai_answer(555001, MEMBER, "refund my stars payment") is True, "")
+
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
 if failed:

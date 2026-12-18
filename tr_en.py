@@ -683,4 +683,14 @@ EN = {
         "Done. The key is stored and never appears in a message or a log. Send /aistatus to see its state.",
     "مقدرتش أخزن المفتاح. جرّب تاني.":
         "Could not store the key. Try again.",
+    "📩 <b>رسالة محتاجة تدخلك</b>\n\nمن: %s (<code>%s</code>)\n\n%s":
+        "📩 <b>A message that needs you</b>\n\nFrom: %s (<code>%s</code>)\n\n%s",
+    "📨 وصلتني، وبلّغت المسؤول وهيرد عليك.":
+        "📨 Got it. I told the admin and they will reply to you.",
+    "🤖 <b>رد آلي</b>\n\n%s":
+        "🤖 <b>Automatic reply</b>\n\n%s",
+    "🌐 <b>الترجمة</b>\n\n<b>%s</b>\n\n<i>الأصل:</i> %s\n\nترجمة آلية.":
+        "🌐 <b>Translation</b>\n\n<b>%s</b>\n\n<i>Original:</i> %s\n\nAutomatic translation.",
+    "ترجمة آلية.":
+        "Automatic translation.",
 }

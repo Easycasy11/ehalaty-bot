@@ -2085,6 +2085,93 @@ def ai_call(prompt, model=AI_MODEL, timeout=20):
     return (text or "").strip() or None
 
 
+AI_REPLY_MINUTE = 10
+AI_REPLY_HOUR = 120
+AI_REPLY_PER_MEMBER_HOUR = 10
+AI_REPLY_MAX_CHARS = 900
+AI_USAGE = {"minute": [], "hour": [], "members": {}}
+AI_PROMPT = (
+    "انت مساعد بوت إحالاتي (بوت تبادل إحالات ونقاط). "
+    "جاوب باختصار جدا (ثلاث سطور كحد أقصى) وبنفس لغة السؤال (عربي، إنجليزي، روسي). "
+    "ممنوع تقول أرقام من عندك عن النقاط أو الأسعار. "
+    "ممنوع توعد بأي حاجة مالية أو تقرر في شكوى. "
+    "لو معرفتش، قول إن المسؤول هيرد.\n\nالسؤال: %s")
+
+AI_OWNER_WORDS = (
+    "فلوس", "نقاط", "نقط", "سحب", "إثبات", "اثبات", "شكوى", "شكوة", "مشكلة", "دفع",
+    "استرجاع", "رصيد", "مطالبة", "نجوم", "مديونية",
+    "money", "points", "withdraw", "refund", "proof", "complaint", "problem",
+    "payment", "paid", "charge", "stars", "balance",
+    "деньги", "баллы", "вывод", "доказательство", "жалоба", "оплата", "возврат", "проблема",
+)
+
+
+def ai_needs_owner(text):
+    """True when the message is about money, points, proofs or a complaint."""
+    low = (text or "").lower()
+    return any(word in low for word in AI_OWNER_WORDS)
+
+
+def ai_take_token(member_id):
+    """A per-minute, per-hour and per-member cap. False when the member waits."""
+    now = time.time()
+    AI_USAGE["minute"] = [t for t in AI_USAGE["minute"] if now - t < 60]
+    AI_USAGE["hour"] = [t for t in AI_USAGE["hour"] if now - t < 3600]
+    mine = [t for t in AI_USAGE["members"].get(member_id, []) if now - t < 3600]
+    if (len(AI_USAGE["minute"]) >= AI_REPLY_MINUTE or len(AI_USAGE["hour"]) >= AI_REPLY_HOUR
+            or len(mine) >= AI_REPLY_PER_MEMBER_HOUR):
+        AI_USAGE["members"][member_id] = mine
+        return False
+    AI_USAGE["minute"].append(now)
+    AI_USAGE["hour"].append(now)
+    mine.append(now)
+    AI_USAGE["members"][member_id] = mine
+    return True
+
+
+def tell_owner(chat_id, tg_user, text):
+    """A question the model must not answer goes to the owner as a plain message."""
+    try:
+        ids = store.admin_telegram_ids() or []
+    except Exception as exc:
+        log.warning("ai: no owner to tell: %s", exc)
+        return False
+    if not ids:
+        return False
+    who = html.escape(str(tg_user.get("first_name") or tg_user.get("username") or chat_id))
+    body = tr("📩 <b>رسالة محتاجة تدخلك</b>\n\nمن: %s (<code>%s</code>)\n\n%s") % (
+        who, chat_id, html.escape((text or "")[:500]))
+    for admin_id in ids:
+        send(admin_id, body)
+    return True
+
+
+def ai_answer(chat_id, tg_user, text):
+    """A short automatic answer to a plain question.
+
+    Returns True when the bot answered, or handed the question to the owner, so the
+    caller stops. Money, points, proofs and complaints are never answered here: they
+    go to the owner. When the key is missing or its quota is spent, this returns
+    False and the member gets the bot's ordinary reply.
+    """
+    if not growth_on("ai_replies_enabled"):
+        return False
+    if ai_needs_owner(text):
+        if tell_owner(chat_id, tg_user, text):
+            send(chat_id, tr("📨 وصلتني، وبلّغت المسؤول وهيرد عليك."),
+                 [[{"text": tr("🏠 القائمة"), "callback_data": "menu"}]])
+            return True
+        return False
+    if not ai_ready() or not ai_take_token(tg_user.get("id")):
+        return False
+    answer = ai_call(AI_PROMPT % (text or "")[:400])
+    if not answer:
+        return False
+    send(chat_id, tr("🤖 <b>رد آلي</b>\n\n%s") % html.escape(answer[:AI_REPLY_MAX_CHARS]),
+         [[{"text": tr("🏠 القائمة"), "callback_data": "menu"}]])
+    return True
+
+
 def ai_when_text(value):
     """A date for a person, or a dash when it is missing."""
     if not value:
@@ -2171,6 +2258,8 @@ def handle_text(chat_id, text, tg_user):
                           "دوس «➕ انشر إعلان» وامشي في الخطوات، أو «🏠 القائمة» لو عايز تشوف الأقسام."),
                  [[{"text": tr("➕ انشر إعلان"), "callback_data": "new"}],
                   [{"text": tr("🏠 القائمة"), "callback_data": "menu"}]])
+            return
+        if ai_answer(chat_id, tg_user, text):
             return
         send(chat_id, tr("مش فاهم الرسالة دي 🤔\n\n"
                       "دوس «🏠 القائمة» تحت عشان تشوف الأقسام، أو اكتب /start."),
@@ -3000,7 +3089,7 @@ def handle_translate_text(chat_id, tg_user, text):
         send_translation(chat_id, phrase, cached[1])
         return
     try:
-        out = mymemory_translate(phrase, source, target)
+        out, via = translate_phrase(phrase, source, target)
     except TranslateLimit as exc:
         log.warning("translate: the provider's free allowance is used up: %s", exc)
         send(chat_id, tr("حد الترجمة المجاني خلص النهارده. هيرجع يشتغل بكرة."),
@@ -3016,12 +3105,41 @@ def handle_translate_text(chat_id, tg_user, text):
         store.add_translate_chars(profile["id"], today_key(), len(phrase))
     except Exception as exc:
         log.warning("translate: could not record today's usage: %s", exc)
-    send_translation(chat_id, phrase, out)
+    send_translation(chat_id, phrase, out, via)
 
 
-def send_translation(chat_id, phrase, out):
-    send(chat_id, tr("🌐 <b>الترجمة</b>\n\n<b>%s</b>\n\n<i>الأصل:</i> %s\n\n"
-                     "من MyMemory — مجاني.") % (html.escape(out), html.escape(phrase)),
+def translate_phrase(phrase, source, target):
+    """MyMemory first (free), then the owner's key when it is available."""
+    try:
+        return mymemory_translate(phrase, source, target), "mymemory"
+    except TranslateLimit:
+        raise
+    except Exception as exc:
+        log.warning("translate: the free provider failed: %s", exc)
+        out = ai_translate(phrase, target)
+        if not out:
+            raise
+        return out, "ai"
+
+
+def ai_translate(phrase, target):
+    """A translation from the owner's key, or None. Never raises."""
+    if not growth_on("ai_translate_enabled") or not ai_ready():
+        return None
+    names = {"ar": "Arabic", "en": "English", "ru": "Russian"}
+    prompt = ("Translate the text into %s. Answer with the translation only, no notes.\n\n%s"
+              % (names.get(target, target), phrase))
+    return ai_call(prompt, timeout=25)
+
+
+def send_translation(chat_id, phrase, out, via="mymemory"):
+    if via == "mymemory":
+        text = tr("🌐 <b>الترجمة</b>\n\n<b>%s</b>\n\n<i>الأصل:</i> %s\n\n"
+                  "من MyMemory — مجاني.") % (html.escape(out), html.escape(phrase))
+    else:
+        text = tr("🌐 <b>الترجمة</b>\n\n<b>%s</b>\n\n<i>الأصل:</i> %s\n\n"
+                  "ترجمة آلية.") % (html.escape(out), html.escape(phrase))
+    send(chat_id, text,
          [[{"text": tr("🔄 ترجمة تانية"), "callback_data": "trn:type"}], back_row()])
 
 

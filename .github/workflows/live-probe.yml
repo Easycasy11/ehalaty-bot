@@ -44,6 +44,10 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           MYMEMORY_EMAIL: ${{ secrets.MYMEMORY_EMAIL }}
         run: python3 checklist.py
+      - name: heartbeat (read only)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python3 heartbeat_read.py
       - name: getupdates check (read only)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

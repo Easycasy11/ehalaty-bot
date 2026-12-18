@@ -43,26 +43,37 @@ def hold_lock():
     return True
 
 
-def lock_watchdog():
-    """Leave the moment the lock session is gone.
+HEARTBEAT_SECONDS = 60
 
-    A worker whose database session died keeps calling Telegram even though it no
-    longer holds the lock, and then every other run gets a 409 conflict while this
-    one serves nothing. Checking the session every minute turns that into a clean
-    exit so the next run takes over."""
+
+def lock_watchdog():
+    """Beat once a minute on the lock session, and leave the moment it is gone.
+
+    The beat is the honest answer to "is a poller serving members right now": a log
+    page can stall and a session listing can miss a pooled connection, but a row
+    written a minute ago cannot. The same session check catches a worker whose
+    database session died: it keeps calling Telegram without holding the lock, so
+    every other run gets a 409 conflict while it serves nobody. Exiting here hands
+    the poll over cleanly."""
     conn = globals().get("_LOCK_CONN")
     if conn is None:
         return
+    run_id = os.environ.get("GITHUB_RUN_ID") or "local"
     while True:
-        time.sleep(60)
         try:
             cur = conn.cursor()
             cur.execute("SELECT 1")
             cur.fetchone()
-            cur.close()
         except Exception:
             log.error("the lock session is gone; exiting so another run can poll")
             os._exit(1)
+        try:
+            cur.execute("insert into bot_heartbeat (id, last_beat) values (%s, now())"
+                        " on conflict (id) do update set last_beat = now()", (run_id,))
+            cur.close()
+        except Exception:
+            log.warning("heartbeat write failed", exc_info=True)
+        time.sleep(HEARTBEAT_SECONDS)
 
 
 SWEEP_EVERY_MINUTES = 30

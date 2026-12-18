@@ -56,3 +56,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_stale_claims.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_notify_off.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_member_code.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_heartbeat.sql

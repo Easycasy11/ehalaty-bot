@@ -1498,6 +1498,16 @@ check("23c the worker leaves when its lock session dies",
 check("23d the watchdog does nothing when there is no lock connection",
       worker.lock_watchdog() is None, "")
 
+check("23e the worker writes a heartbeat every minute",
+      "bot_heartbeat" in open("worker.py", encoding="utf-8").read()
+      and worker.HEARTBEAT_SECONDS <= 120, worker.HEARTBEAT_SECONDS)
+check("23f the heartbeat table is in the migrations",
+      "create table if not exists bot_heartbeat" in open("sql/bot_heartbeat.sql", encoding="utf-8").read()
+      and "sql/bot_heartbeat.sql" in open(".github/workflows/migrate.yml", encoding="utf-8").read(), "")
+check("23g a silent poller is called silent, a fresh beat is called alive",
+      __import__("heartbeat_read").STALE_SECONDS >= 2 * worker.HEARTBEAT_SECONDS,
+      __import__("heartbeat_read").STALE_SECONDS)
+
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
 if failed:

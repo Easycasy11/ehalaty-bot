@@ -5,12 +5,15 @@ on:
     - cron: "*/5 * * * *"
   workflow_dispatch:
 
-# The group name was moved off "ehalaty-bot" on 2026-12-16 because a cancelled
-# run left a stale concurrency entry under the old name, which kept every new
-# run in "waiting" forever. The Postgres advisory lock in worker.py still makes
-# sure only one worker polls, so overlapping runs are harmless.
+# The group name carries a date suffix because a cancelled run can leave a stale
+# concurrency entry under the group name, which keeps every later run "pending"
+# forever with no job ever created. Moved off "ehalaty-bot" on 2026-12-16 and off
+# "ehalaty-bot-poll" on 2026-12-18 for exactly that reason: if new runs sit in
+# "pending" with no job, bump the suffix instead of waiting. The Postgres advisory
+# lock in worker.py still makes sure only one worker polls, so overlapping runs
+# are harmless.
 concurrency:
-  group: ehalaty-bot-poll
+  group: ehalaty-bot-poll-20261218
   cancel-in-progress: false
 
 permissions:

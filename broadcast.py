@@ -19,26 +19,26 @@ import requests
 
 import bot
 
-CAMPAIGN = os.environ.get("BROADCAST_CAMPAIGN", "economy-2026-12-16")
+CAMPAIGN = os.environ.get("BROADCAST_CAMPAIGN", "crypto-prices-2026-12-18")
 DRY_RUN = os.environ.get("BROADCAST_DRY_RUN", "1") not in ("0", "false", "no", "")
 RATE = float(os.environ.get("BROADCAST_RATE", "15"))
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 API = "https://api.telegram.org/bot%s/sendMessage" % TOKEN
 
-# Approved by the owner on 2026-12-16, verbatim (Arabic), EN/RU translated.
+# Approved by the owner on 2026-12-18, verbatim (Arabic), EN/RU translated.
 TEXT = {
-    "ar": ("📢 <b>تحديث النقاط</b>\n\n"
-           "المهمة بقت 1000 نقطة على الأقل، وأقل عدد أشخاص في الإعلان 10.\n"
-           "يعني أقل إعلان = 10,010 نقطة (10 أشخاص × 1000 + 10 رسوم نشر).\n\n"
-           "وكل الإعلانات الشغالة اتحدّثت للنظام الجديد مجانًا."),
-    "en": ("📢 <b>Points update</b>\n\n"
-           "A task now pays at least 1000 points, and a listing needs at least 10 people.\n"
-           "The cheapest listing = 10,010 points (10 × 1000 + 10 publishing fee).\n\n"
-           "Every active listing has been moved to the new rules for free."),
-    "ru": ("📢 <b>Обновление баллов</b>\n\n"
-           "Задание теперь стоит минимум 1000 баллов, а в объявлении нужно минимум 10 человек.\n"
-           "Самое дешёвое объявление = 10 010 баллов (10 × 1000 + 10 за публикацию).\n\n"
-           "И все активные объявления переведены на новые правила бесплатно."),
+    "ar": ("💵 <b>جديد في البوت</b>\n\n"
+           "بقى فيه قسم «سعر عملات» فيه سعر الدولار و BTC و TON و ETH بالجنيه المصري، "
+           "وبيتحدث لوحده كل 10 دقايق.\n\n"
+           "تلاقيه في القائمة الرئيسية ← سعر عملات"),
+    "en": ("💵 <b>New in the bot</b>\n\n"
+           "There is now a «Prices» section with the dollar rate and BTC, TON and ETH "
+           "in Egyptian pounds, and it updates by itself every 10 minutes.\n\n"
+           "You will find it in the main menu → Prices"),
+    "ru": ("💵 <b>Новое в боте</b>\n\n"
+           "Появился раздел «Курсы»: курс доллара и BTC, TON и ETH в египетских фунтах, "
+           "и он обновляется сам каждые 10 минут.\n\n"
+           "Он в главном меню → Курсы"),
 }
 
 
@@ -48,6 +48,7 @@ def recipients(store):
         "       coalesce(p.is_banned, false) as banned"
         "  from public.bot_links b join public.profiles p on p.id = b.user_id"
         " where b.telegram_id is not null"
+        "   and not coalesce(p.is_test, false)"
         "   and not exists (select 1 from public.bot_broadcast_log g"
         "                    where g.campaign = %s and g.user_id = p.id)"
         "   and not exists (select 1 from public.bot_broadcast_log g"

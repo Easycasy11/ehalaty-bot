@@ -651,4 +651,36 @@ EN = {
         "🔎 Cannot look the city up right now — the source is not answering. Try again in a bit.",
     "📍 <b>فيه أكتر من مدينة بالاسم ده</b>\n\nاختار اللي انت عايزها:":
         "📍 <b>More than one place has that name</b>\n\nPick the one you want:",
+    "🔑 <b>حالة مفتاح الذكاء الاصطناعي</b>":
+        "🔑 <b>AI key status</b>",
+    "المفتاح: <b>%s</b>":
+        "Key: <b>%s</b>",
+    "متخزن":
+        "stored",
+    "مش متخزن":
+        "not stored",
+    "المزود: %s":
+        "Provider: %s",
+    "اتخزن في: %s":
+        "Stored at: %s",
+    "آخر استخدام ناجح: %s":
+        "Last successful use: %s",
+    "لسه مستخدمش":
+        "not used yet",
+    "آخر خطأ: %s":
+        "Last error: %s",
+    "مفيش":
+        "none",
+    "الحالة: واقف لحد ما حدود الـAPI ترجع (باقي %s دقيقة)":
+        "Status: paused until the API quota returns (%s minutes left)",
+    "الحالة: شغال":
+        "Status: working",
+    "ابعت المفتاح كده: /setai وبعده المفتاح في نفس الرسالة.":
+        "Send the key like this: /setai and the key in the same message.",
+    "الشكل ده مش مفتاح. ابعت /setai وبعده المفتاح في نفس الرسالة.":
+        "That does not look like a key. Send /setai and the key in the same message.",
+    "تم. المفتاح متخزن ومش بيظهر في أي رسالة أو لوج. اكتب /aistatus تشوف حالته.":
+        "Done. The key is stored and never appears in a message or a log. Send /aistatus to see its state.",
+    "مقدرتش أخزن المفتاح. جرّب تاني.":
+        "Could not store the key. Try again.",
 }

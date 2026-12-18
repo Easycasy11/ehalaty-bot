@@ -1994,6 +1994,172 @@ def ask_title(chat_id, message_id, kind):
          [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
 
 
+# ---------------------------------------------------------------- the owner's AI key
+# The owner sends the key once, in the bot chat, and the bot keeps it in the
+# database. It is never echoed, never logged, never shown again: /aistatus tells
+# him whether it is stored and when it last worked, nothing more.
+AI_MODEL = "gemini-2.0-flash"
+AI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+AI_KEY_MIN = 20
+AI_KEY_MAX = 200
+AI_KEY_CACHE_SECONDS = 300
+AI_COOLDOWN_SECONDS = 6 * 3600
+AI_STATE = {"key": None, "loaded_at": 0.0, "cooldown_until": 0.0}
+
+
+def guess_ai_provider(key):
+    if key.startswith("AIza"):
+        return "google"
+    if key.startswith("sk-"):
+        return "openai"
+    return "unknown"
+
+
+def ai_key():
+    """The stored key, cached for a few minutes. Never logged, never shown."""
+    now = time.time()
+    if AI_STATE["key"] and now - AI_STATE["loaded_at"] < AI_KEY_CACHE_SECONDS:
+        return AI_STATE["key"]
+    try:
+        row = store.ai_key_value() or {}
+    except Exception as exc:
+        log.warning("ai key read failed: %s", exc)
+        return None
+    AI_STATE["key"] = (row.get("api_key") or "").strip() or None
+    AI_STATE["loaded_at"] = now
+    return AI_STATE["key"]
+
+
+def ai_cooling_down():
+    return time.time() < AI_STATE["cooldown_until"]
+
+
+def ai_ready():
+    """True when a call has a key and the provider is not in a quota cool-down."""
+    return bool(ai_key()) and not ai_cooling_down()
+
+
+def _mark_ai(ok, error=None):
+    try:
+        store.mark_ai_use(ok, error)
+    except Exception as exc:
+        log.warning("ai status write failed: %s", exc)
+
+
+def ai_call(prompt, model=AI_MODEL, timeout=20):
+    """Ask the stored key and return the text, or None.
+
+    None means no key, a provider cool-down, or a refusal. It never raises, so a
+    caller always has its own plain reply to fall back on. The key travels in a
+    header, so it cannot end up in a URL or in an error log.
+    """
+    key = ai_key()
+    if not key or ai_cooling_down():
+        return None
+    try:
+        r = requests.post(AI_ENDPOINT % model,
+                          headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                          json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=timeout)
+    except requests.RequestException as exc:
+        log.warning("ai call failed: %s", type(exc).__name__)
+        _mark_ai(False, "network: %s" % type(exc).__name__)
+        return None
+    if r.status_code in (403, 429):
+        AI_STATE["cooldown_until"] = time.time() + AI_COOLDOWN_SECONDS
+        log.warning("ai quota reached (%s): pausing calls for %s minutes",
+                    r.status_code, AI_COOLDOWN_SECONDS // 60)
+        _mark_ai(False, "quota %s" % r.status_code)
+        return None
+    if r.status_code != 200:
+        log.warning("ai call refused: %s", r.status_code)
+        _mark_ai(False, "http %s" % r.status_code)
+        return None
+    try:
+        data = r.json()
+        text = "".join(part.get("text", "") for part in
+                       data["candidates"][0]["content"]["parts"])
+    except Exception:
+        _mark_ai(False, "unreadable answer")
+        return None
+    _mark_ai(True)
+    return (text or "").strip() or None
+
+
+def ai_when_text(value):
+    """A date for a person, or a dash when it is missing."""
+    if not value:
+        return tr("مفيش")
+    try:
+        return value.astimezone(CAIRO).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return str(value)[:16]
+
+
+def ai_status_text():
+    try:
+        row = store.ai_key_status() or {}
+    except Exception as exc:
+        log.warning("ai status read failed: %s", exc)
+        row = {}
+    stored = bool(row)
+    lines = [tr("🔑 <b>حالة مفتاح الذكاء الاصطناعي</b>"), ""]
+    lines.append(tr("المفتاح: <b>%s</b>") %
+                 tr("متخزن" if stored else "مش متخزن"))
+    if stored:
+        lines.append(tr("المزود: %s") % html.escape(str(row.get("provider") or "unknown")))
+        lines.append(tr("اتخزن في: %s") % ai_when_text(row.get("updated_at")))
+        lines.append(tr("آخر استخدام ناجح: %s") % (
+            ai_when_text(row.get("last_ok_at")) if row.get("last_ok_at")
+            else tr("لسه مستخدمش")))
+        lines.append(tr("آخر خطأ: %s") % (
+            html.escape(str(row.get("last_error"))[:120]) if row.get("last_error")
+            else tr("مفيش")))
+    if ai_cooling_down():
+        left = int((AI_STATE["cooldown_until"] - time.time()) // 60)
+        lines.append(tr("الحالة: واقف لحد ما حدود الـAPI ترجع (باقي %s دقيقة)") % _num(max(left, 1)))
+    else:
+        lines.append(tr("الحالة: شغال"))
+    return "\n".join(lines)
+
+
+def handle_setai(chat_id, tg_user, text, message_id=None):
+    """Store the owner's API key. Admin only, never echoed, and the message that
+    carried it is deleted so the key does not sit in the chat history."""
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للمسؤول بس."))
+        return
+    parts = text.split(None, 1)
+    key = (parts[1].strip() if len(parts) > 1 else "")
+    if message_id:
+        call("deleteMessage", chat_id=chat_id, message_id=message_id)
+    if not key:
+        send(chat_id, tr("ابعت المفتاح كده: /setai وبعده المفتاح في نفس الرسالة."))
+        return
+    if len(key) < AI_KEY_MIN or len(key) > AI_KEY_MAX or any(ch.isspace() for ch in key):
+        send(chat_id, tr("الشكل ده مش مفتاح. ابعت /setai وبعده المفتاح في نفس الرسالة."))
+        return
+    provider = guess_ai_provider(key)
+    try:
+        store.save_ai_key(key, provider)
+    except Exception as exc:
+        log.error("could not store the ai key: %s", exc)
+        send(chat_id, tr("مقدرتش أخزن المفتاح. جرّب تاني."))
+        return
+    AI_STATE["key"] = key
+    AI_STATE["loaded_at"] = time.time()
+    AI_STATE["cooldown_until"] = 0.0
+    log.info("ai key stored by admin %s (provider %s, length %s)",
+             tg_user.get("id"), provider, len(key))
+    send(chat_id, tr("تم. المفتاح متخزن ومش بيظهر في أي رسالة أو لوج. اكتب /aistatus تشوف حالته."))
+
+
+def handle_aistatus(chat_id, tg_user):
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للمسؤول بس."))
+        return
+    send(chat_id, ai_status_text())
+
+
 def handle_text(chat_id, text, tg_user):
     session = SESSIONS.get(chat_id)
     if not session:
@@ -4175,8 +4341,16 @@ def on_message(message):
         else:
             log.info("group message in %s from %s -> ignored", chat_id, tg_user.get("id"))
         return
-    log.info("msg from %s @%s: %s", tg_user.get("id"), tg_user.get("username"),
-             ((message.get("text") or message.get("caption") or "<photo>").strip()[:60]))
+    # A key sent with /setai must never reach the log, so this line is redacted.
+    shown = "<redacted>" if text.lower().startswith("/setai") else (
+        (message.get("text") or message.get("caption") or "<photo>").strip()[:60])
+    log.info("msg from %s @%s: %s", tg_user.get("id"), tg_user.get("username"), shown)
+    if text.lower().startswith("/setai"):
+        handle_setai(chat_id, tg_user, text, message.get("message_id"))
+        return
+    if text.lower().startswith("/aistatus"):
+        handle_aistatus(chat_id, tg_user)
+        return
     if not (message.get("text") or "").strip().startswith("/start") and gate_blocks(chat_id, tg_user):
         return
     if photo:

@@ -205,6 +205,36 @@ class PgStore:
         )
         return dict(row) if row else None
 
+    # ---------- the owner's AI key ----------
+    def save_ai_key(self, api_key, provider="unknown"):
+        row = self._one(
+            "insert into public.bot_ai_key (id, provider, api_key, updated_at)"
+            " values (1, %s, %s, now())"
+            " on conflict (id) do update set provider = excluded.provider,"
+            " api_key = excluded.api_key, updated_at = now(),"
+            " last_error = null, error_at = null"
+            " returning provider, updated_at",
+            (provider, api_key),
+        )
+        return dict(row) if row else None
+
+    def ai_key_value(self):
+        return self._one("select api_key from public.bot_ai_key where id = 1")
+
+    def ai_key_status(self):
+        """Everything about the key except the key."""
+        return self._one(
+            "select provider, updated_at, last_used_at, last_ok_at, last_error, error_at"
+            " from public.bot_ai_key where id = 1")
+
+    def mark_ai_use(self, ok, error=None):
+        if ok:
+            self._exec("update public.bot_ai_key set last_used_at = now(), last_ok_at = now(),"
+                       " last_error = null, error_at = null where id = 1")
+        else:
+            self._exec("update public.bot_ai_key set last_used_at = now(), last_error = %s,"
+                       " error_at = now() where id = 1", ((error or "")[:200],))
+
     def record_payment_issue(self, charge_id, telegram_id=None, package=None, stars=None,
                              provider_charge_id=None, payload=None, reason=None):
         """Keep the reference of a charge we could not credit, past log expiry."""

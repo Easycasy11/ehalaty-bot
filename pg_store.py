@@ -205,6 +205,18 @@ class PgStore:
         )
         return dict(row) if row else None
 
+    def record_payment_issue(self, charge_id, telegram_id=None, package=None, stars=None,
+                             provider_charge_id=None, payload=None, reason=None):
+        """Keep the reference of a charge we could not credit, past log expiry."""
+        row = self._one(
+            "insert into public.bot_payment_issues (telegram_payment_charge_id, telegram_id,"
+            " package, stars, provider_payment_charge_id, payload, reason)"
+            " values (%s, %s, %s, %s, %s, %s, %s)"
+            " on conflict (telegram_payment_charge_id) do nothing returning id",
+            (charge_id, telegram_id, package, stars, provider_charge_id, payload, reason),
+        )
+        return dict(row) if row else None
+
     def stars_stats(self):
         return self._one("select * from public.bot_stars_stats()")
 

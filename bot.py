@@ -1871,6 +1871,23 @@ def on_pre_checkout(q):
          error_message=tr("الباقة مش معروفة، جرّب تاني من «شراء نقاط»."))
 
 
+def record_payment_issue(payment, reason, package_id=None):
+    """A charge we could not credit must not survive only in the Actions log."""
+    charge = (payment.get("telegram_payment_charge_id") or "").strip()
+    payload = payment.get("invoice_payload")
+    if not charge:
+        charge = "missing:%s:%s" % (payload, int(time.time()))
+    try:
+        store.record_payment_issue(
+            charge, (payment.get("from") or {}).get("id"),
+            package_id, int(payment.get("total_amount") or 0) or None,
+            payment.get("provider_payment_charge_id"), payload, reason)
+    except Exception as exc:
+        log.error("could not record the payment issue for charge=%s: %s", charge, exc)
+    log.error("stars payment needs a hand: charge=%s reason=%s payload=%s stars=%s",
+              charge, reason, payload, payment.get("total_amount"))
+
+
 def handle_stars_payment(chat_id, tg_user, payment):
     """Only a successful_payment update may deliver the points (Telegram's rule)."""
     profile = get_profile(chat_id, tg_user)
@@ -1882,6 +1899,7 @@ def handle_stars_payment(chat_id, tg_user, payment):
     if not pack or stars != pack[2] or not charge:
         log.error("unknown stars payment payload=%s stars=%s charge=%s",
                   payment.get("invoice_payload"), stars, charge)
+        record_payment_issue(payment, "unknown payload or amount")
         send(chat_id, tr("وصلنا الدفع بس مقدرناش نحدد الباقة. ابعت /paysupport وهنراجعها."),
              [back_row()])
         return
@@ -1892,6 +1910,7 @@ def handle_stars_payment(chat_id, tg_user, payment):
             payment.get("provider_payment_charge_id"), payment.get("invoice_payload"), payment)
     except StoreError as exc:
         log.error("credit_stars_payment failed: %s", exc)
+        record_payment_issue(payment, "credit failed: %s" % exc, package_id)
         send(chat_id, tr("الدفع وصل بس حصلت مشكلة في إضافة النقاط. ابعت /paysupport وهنراجعها."),
              [back_row()])
         return

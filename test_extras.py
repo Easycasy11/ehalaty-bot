@@ -25,6 +25,7 @@ NUDGE_ROWS = []
 NUDGED = set()
 BALANCE = {}
 PAID = set()
+ISSUES = []
 STARS = {"stars": 0, "points": 0}
 REMINDERS = []
 AWARDED = {}
@@ -97,6 +98,11 @@ class FakeStore:
     def stars_stats(self):
         return {"payments": len(PAID), "stars": STARS["stars"], "points": STARS["points"],
                 "buyers": len(PAID), "last_at": None}
+
+    def record_payment_issue(self, charge_id, telegram_id=None, package=None, stars=None,
+                             provider_charge_id=None, payload=None, reason=None):
+        ISSUES.append({"charge": charge_id, "reason": reason, "package": package})
+        return {"id": len(ISSUES)}
 
     def admin_telegram_ids(self):
         return [555002]
@@ -900,6 +906,19 @@ start = len(OUT)
 msg("/stars", MEMBER)
 check("21l a member cannot read the sales totals", "للمسؤول بس" in "\n".join(texts(start)),
       texts(start)[-1][:120])
+
+start = len(OUT)
+bot.on_message({"chat": {"id": 555001, "type": "private"}, "from": MEMBER,
+                "successful_payment": {"currency": "XTR", "total_amount": 30,
+                                       "invoice_payload": "stars:unknown:u1",
+                                       "telegram_payment_charge_id": "charge-odd"}})
+odd = "\n".join(texts(start))
+check("21m a charge we cannot place keeps its reference and points the member at /paysupport",
+      any(i["charge"] == "charge-odd" for i in ISSUES) and "paysupport" in odd.lower(),
+      (ISSUES[-1:], odd[:120]))
+check("21n the charge reference outlives the log",
+      "bot_payment_issues" in open("sql/bot_payment_issues.sql", encoding="utf-8").read()
+      and "sql/bot_payment_issues.sql" in open(".github/workflows/migrate.yml", encoding="utf-8").read(), "")
 
 # ---------------------------------------------------------------- the weather tool
 WEATHER.clear()

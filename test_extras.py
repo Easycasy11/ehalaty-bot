@@ -1814,6 +1814,17 @@ bot.requests = real_requests
 check("25h the model is never asked about money even with the switch on",
       bot.ai_answer(555001, MEMBER, "refund my stars payment") is True, "")
 
+# ---------------------------------------------------------------- the short rate button
+_source = open("bot.py", encoding="utf-8").read()
+_en = open("tr_en.py", encoding="utf-8").read()
+_ru = open("tr_ru.py", encoding="utf-8").read()
+check("26a the rate button says سعر عملات, not the long dollar name",
+      'tr("\U0001f4b5 \u0633\u0639\u0631 \u0639\u0645\u0644\u0627\u062a")' in _source
+      and 'tr("\U0001f4b5 \u0633\u0639\u0631 \u0627\u0644\u062f\u0648\u0644\u0627\u0631")' not in _source, "")
+check("26b the short name is translated in English and Russian",
+      '"\U0001f4b5 \u0633\u0639\u0631 \u0639\u0645\u0644\u0627\u062a": "\U0001f4b5 Prices"' in _en
+      and '"\U0001f4b5 \u0633\u0639\u0631 \u0639\u0645\u0644\u0627\u062a": "\U0001f4b5 \u041a\u0443\u0440\u0441\u044b"' in _ru, "")
+
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
 if failed:

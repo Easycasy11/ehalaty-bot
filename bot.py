@@ -2815,7 +2815,7 @@ def show_tools(chat_id, message_id, tg_user):
                "🌐 ترجمة عربي/إنجليزي\n"
                "⏰ تذكير شخصي"))
     kb = [[{"text": tr("📖 آية اليوم"), "callback_data": "tool:ayah"},
-           {"text": tr("💵 سعر الدولار"), "callback_data": "tool:rate"}],
+           {"text": tr("💵 سعر عملات"), "callback_data": "tool:rate"}],
           [{"text": tr("🔳 QR code"), "callback_data": "tool:qr"},
            {"text": tr("🧮 حاسبة"), "callback_data": "tool:calc"}],
           [{"text": tr("🌤️ الطقس"), "callback_data": "tool:weather"},

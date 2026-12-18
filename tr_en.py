@@ -424,7 +424,7 @@ EN = {
     "🏆 <b>مبروك!</b>\n\nانت من أعلى 3 في نقاط الأسبوع (%s).\nالمركز %s: +%s نقطة اتضافت لرصيدك.\n\nشكرًا لمشاركتك في إحالاتي 🤝": "🏆 <b>Congratulations!</b>\n\nYou are one of this week's top 3 by points (%s).\nPlace %s: +%s points added to your balance.\n\nThanks for taking part in Ehalaty 🤝",
     "🏆 مسابقة الأسبوع %s خلصت: %s فايز خدوا البونص.": "🏆 Week %s of the contest is done: %s winner(s) got the bonus.",
     "💵 <b>الدولار النهاردة</b>\n\n1 دولار = <b>%s</b> جنيه\n\nالمصدر: open.er-api.com": "💵 <b>The dollar today</b>\n\n1 USD = <b>%s</b> EGP\n\nSource: open.er-api.com",
-    "💵 سعر الدولار": "💵 Dollar rate",
+    "💵 سعر عملات": "💵 Prices",
     "\n\n₿ <b>العملات الرقمية</b>": "\n\n₿ <b>Crypto</b>",
     "\n• %s: <b>$%s</b> ≈ <b>%s</b> جنيه": "\n• %s: <b>$%s</b> ≈ <b>%s</b> EGP",
     "\n\nالمصدر: %s، بيتحدث كل %s دقايق": "\n\nSource: %s, refreshed every %s minutes",

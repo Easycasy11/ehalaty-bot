@@ -1484,6 +1484,20 @@ source = open("bot.py", encoding="utf-8").read()
 check("22b bot.py maps that refusal to a plain message",
       "listing limit reached" in source, "")
 
+# ------------------------------------------------- one poller only
+import worker
+
+check("23a a poller gives up after a run of 409s, not on the first one",
+      bot.conflict_exit(1) is False and bot.conflict_exit(bot.CONFLICT_EXIT_AFTER - 1) is False
+      and bot.conflict_exit(bot.CONFLICT_EXIT_AFTER) is True, bot.CONFLICT_EXIT_AFTER)
+check("23b the conflict limit is long enough to survive a normal hand-over",
+      bot.CONFLICT_EXIT_AFTER >= 5, bot.CONFLICT_EXIT_AFTER)
+check("23c the worker leaves when its lock session dies",
+      callable(getattr(worker, "lock_watchdog", None))
+      and "SELECT 1" in open("worker.py", encoding="utf-8").read(), "")
+check("23d the watchdog does nothing when there is no lock connection",
+      worker.lock_watchdog() is None, "")
+
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
 if failed:

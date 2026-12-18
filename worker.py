@@ -43,6 +43,28 @@ def hold_lock():
     return True
 
 
+def lock_watchdog():
+    """Leave the moment the lock session is gone.
+
+    A worker whose database session died keeps calling Telegram even though it no
+    longer holds the lock, and then every other run gets a 409 conflict while this
+    one serves nothing. Checking the session every minute turns that into a clean
+    exit so the next run takes over."""
+    conn = globals().get("_LOCK_CONN")
+    if conn is None:
+        return
+    while True:
+        time.sleep(60)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT 1")
+            cur.fetchone()
+            cur.close()
+        except Exception:
+            log.error("the lock session is gone; exiting so another run can poll")
+            os._exit(1)
+
+
 SWEEP_EVERY_MINUTES = 30
 REMINDER_EVERY_SECONDS = 30
 GROWTH_EVERY_SECONDS = 60
@@ -120,6 +142,7 @@ def main():
         raise SystemExit("TELEGRAM_BOT_TOKEN is missing")
     if not hold_lock():
         return
+    threading.Thread(target=lock_watchdog, daemon=True).start()
     os.environ.setdefault("RUN_MINUTES", "350")
     import bot
     threading.Thread(target=sweep_forever, daemon=True).start()

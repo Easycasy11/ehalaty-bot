@@ -4220,6 +4220,18 @@ def on_message(message):
     handle_text(chat_id, text, tg_user)
 
 
+# How many 409s in a row before this process stops polling. Two workers polling at
+# once each make the other fail forever; the one that keeps losing gives up so the
+# winner can serve the members. 20 tries is about two minutes, far longer than the
+# few seconds a normal hand-over between runs produces.
+CONFLICT_EXIT_AFTER = 20
+
+
+def conflict_exit(conflicts):
+    """True when this poller has lost the Telegram poll for long enough to give up."""
+    return conflicts >= CONFLICT_EXIT_AFTER
+
+
 def main():
     if not TOKEN:
         raise SystemExit("TELEGRAM_BOT_TOKEN is missing")
@@ -4235,18 +4247,28 @@ def main():
     log.info("privacy mode: can_read_all_group_messages=%s (false means Telegram only sends us "
              "commands and mentions in groups)", me.get("can_read_all_group_messages"))
     offset = None
+    conflicts = 0
     while True:
         if deadline and time.time() >= deadline:
             log.info("run window finished, exiting so the next scheduled run takes over")
             return
         try:
             updates = call("getUpdates", offset=offset, timeout=25,
-                           allowed_updates=["message", "callback_query", "pre_checkout_query"]) or []
+                           allowed_updates=["message", "callback_query", "pre_checkout_query"])
         except Exception as exc:  # keep the loop alive whatever happens
             log.exception("getUpdates failed: %s", exc)
             time.sleep(3)
             continue
-        for upd in updates:
+        if updates is None and "Conflict" in str(LAST_ERROR.get("value") or ""):
+            conflicts += 1
+            if conflict_exit(conflicts):
+                log.error("another instance has been polling Telegram for %s tries in a row; "
+                          "exiting so it keeps the updates", conflicts)
+                return
+            time.sleep(5)
+            continue
+        conflicts = 0
+        for upd in updates or []:
             offset = upd["update_id"] + 1
             try:
                 if "message" in upd:

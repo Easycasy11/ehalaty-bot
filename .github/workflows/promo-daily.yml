@@ -1,11 +1,18 @@
 name: promo-daily
 
-# One post a day, rotating through the three approved posts.
-# NOT on a schedule yet: Mohamed has to confirm the channel list first, so this
-# only runs when it is dispatched by hand. Add the cron line below when he says
-# go:  schedule: [{cron: "0 17 * * *"}]
+# One post a day, rotating through the three approved posts, to every channel
+# in the saved list. 18:00 UTC is 20:00 in Cairo (UTC+2 in winter).
+#
+# The channel list lives in bot_kv, not in this file: dispatch this workflow
+# with set_channels and it saves the list and stops without posting.
 on:
+  schedule:
+    - cron: "0 18 * * *"
   workflow_dispatch:
+    inputs:
+      set_channels:
+        description: "Save this channel list (comma separated) and stop without posting"
+        required: false
 
 permissions:
   contents: read
@@ -13,7 +20,7 @@ permissions:
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,7 +28,17 @@ jobs:
           python-version: "3.11"
       - name: install
         run: pip install -r requirements.txt
+      - name: save the channel list
+        if: github.event.inputs.set_channels != ''
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CHANNELS: ${{ github.event.inputs.set_channels }}
+        run: python promo_rotation.py --set-channels "$CHANNELS"
       - name: post
+        if: github.event.inputs.set_channels == ''
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

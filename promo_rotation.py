@@ -49,6 +49,21 @@ POSTS = [
 DEFAULT_CHANNELS = ["@Easycash26"]   # used only when no list has been saved
 
 
+def claim_day(store, key, day):
+    """Take the day atomically: exactly one caller gets a row back."""
+    row = store._one(
+        "insert into public.bot_kv (key, value, updated_at)"
+        " values (%s, to_jsonb(%s::text), now())"
+        " on conflict (key) do update set value = excluded.value, updated_at = now()"
+        " where public.bot_kv.value <> to_jsonb(%s::text)"
+        " returning value", (key, day, day))
+    return bool(row)
+
+
+def release_day(store, key):
+    store._exec("update public.bot_kv set value = to_jsonb(''::text), updated_at = now() where key = %s", (key,))
+
+
 def channels(store):
     stored = store.kv_get("promo_daily_channels")
     if isinstance(stored, list) and stored:
@@ -93,6 +108,13 @@ def main():
         print("nothing to do: the rotation starts on %s (today is %s)" % (start, today))
         return 0
 
+    # One post a day, whatever runs and whenever they run: the day itself is
+    # claimed in the database with a single conditional upsert, so a manual run
+    # and a late scheduled run can never both post. The loser reads no row back.
+    if not claim_day(store, "promo_last_post_date", today):
+        print("already posted today (%s), nothing to do" % today)
+        return 0
+
     if len(sys.argv) > 2 and sys.argv[1] == "--set-channels":
         wanted = [c.strip() for c in sys.argv[2].split(",") if c.strip()]
         if not wanted:
@@ -121,6 +143,8 @@ def main():
 
     if failed == len(targets):
         print("nothing was posted, so the index stays at", index)
+        # nothing went out at all: give the day back so a retry can post
+        release_day(store, "promo_last_post_date")
         return 1
     store._exec("insert into public.app_settings (key, value) values ('promo_rotation_index', %s)"
                 " on conflict (key) do update set value = excluded.value", (index + 1,))

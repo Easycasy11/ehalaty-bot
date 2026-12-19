@@ -18,7 +18,7 @@ begin
   if not exists (select 1 from public.app_settings where key = 'referral_pending_since') then
     update public.referrals set rewarded_at = created_at where rewarded_at is null;
     insert into public.app_settings (key, value)
-      values ('referral_pending_since', extract(epoch from now())::bigint::text)
+      values ('referral_pending_since', (extract(epoch from now()))::bigint)
       on conflict (key) do nothing;
   end if;
 end $blk$;

@@ -410,6 +410,8 @@ class PgStore:
         the last seven days. Display only: nothing here moves points."""
         row = self._one(
             "select count(*)::int as invited,"
+            "       count(*) filter (where r.rewarded_at is not null)::int as paid,"
+            "       count(*) filter (where r.rewarded_at is null)::int as pending,"
             "       count(*) filter (where a.id is not null)::int as active7"
             "  from public.referrals r"
             "  left join lateral ("
@@ -425,7 +427,22 @@ class PgStore:
             "     )) a on true"
             " where r.inviter_id = %s", (user_id,))
         return {"invited": int((row or {}).get("invited") or 0),
+                "paid": int((row or {}).get("paid") or 0),
+                "pending": int((row or {}).get("pending") or 0),
                 "active7": int((row or {}).get("active7") or 0)}
+
+    def needs_task_notice(self, user_id):
+        """True only for a member who joined minutes ago and never heard it."""
+        row = self._one(
+            "select 1 as ok from public.profiles"
+            " where id = %s and task_notice_at is null"
+            "   and created_at >= now() - interval '2 hours'", (user_id,))
+        return bool(row)
+
+    def mark_task_notice(self, user_id):
+        self._exec("update public.profiles set task_notice_at = now()"
+                   " where id = %s and task_notice_at is null", (user_id,))
+        return True
 
     def referral_counts_for(self, user_ids):
         """The same counts for a whole page of members, in one query."""

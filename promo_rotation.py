@@ -17,6 +17,7 @@ touching this file:
 which only stores the list and prints it; it posts nothing.
 """
 import sys
+from datetime import datetime, timezone
 
 import requests
 
@@ -77,6 +78,21 @@ def post_one(chat_id, image, caption):
 
 def main():
     store = bot.store
+    if len(sys.argv) > 2 and sys.argv[1] == "--set-start":
+        start = sys.argv[2].strip()
+        if len(start) != 10 or start[4] != "-" or start[7] != "-":
+            print("refusing: the start date must look like 2026-12-20")
+            return 1
+        store.kv_set("promo_start_date", start)
+        print("saved promo_start_date:", start)
+        return 0
+
+    start = store.kv_get("promo_start_date")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if isinstance(start, str) and start and today < start:
+        print("nothing to do: the rotation starts on %s (today is %s)" % (start, today))
+        return 0
+
     if len(sys.argv) > 2 and sys.argv[1] == "--set-channels":
         wanted = [c.strip() for c in sys.argv[2].split(",") if c.strip()]
         if not wanted:

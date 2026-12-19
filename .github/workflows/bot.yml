@@ -13,7 +13,7 @@ on:
 # lock in worker.py still makes sure only one worker polls, so overlapping runs
 # are harmless.
 concurrency:
-  group: ehalaty-bot-poll-20261218b
+  group: ehalaty-bot-poll-20261219a
   cancel-in-progress: false
 
 permissions:

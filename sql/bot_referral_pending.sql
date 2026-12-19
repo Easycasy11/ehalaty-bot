@@ -113,7 +113,7 @@ end;
 $fn$;
 
 -- Every path that approves a claim ends here: the bot's approve button, the
--- 24h auto-approval sweep and the website all move a claim to 'approved'.
+-- 24h auto-approval sweep and the website all move a claim to 'confirmed'.
 create or replace function public.bot_referral_on_claim()
 returns trigger
 language plpgsql
@@ -130,7 +130,7 @@ drop trigger if exists bot_referral_pay on public.claims;
 create trigger bot_referral_pay
   after update of status on public.claims
   for each row
-  when (new.status = 'approved' and old.status is distinct from 'approved')
+  when (new.status = 'confirmed' and old.status is distinct from 'confirmed')
   execute function public.bot_referral_on_claim();
 
 revoke all on function public.bot_pay_referral(uuid) from public, anon, authenticated;

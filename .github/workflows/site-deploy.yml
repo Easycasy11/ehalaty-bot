@@ -1,0 +1,30 @@
+name: site-deploy
+
+# Publishes site/ to easy-cash-exchange.surge.sh.
+# Needs a SURGE_TOKEN repository secret: run `npx surge token` once after
+# logging in to Surge, then paste the token as the secret value.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: deploy
+        env:
+          SURGE_TOKEN: ${{ secrets.SURGE_TOKEN }}
+          SURGE_LOGIN: ${{ secrets.SURGE_LOGIN }}
+        run: |
+          if [ -z "$SURGE_TOKEN" ]; then
+            echo "::error::SURGE_TOKEN secret is missing, so nothing can be published"
+            exit 1
+          fi
+          npx --yes surge ./site easy-cash-exchange.surge.sh

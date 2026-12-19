@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>إحالاتي | Ehalaty — تبادل الإحالات</title>
+<meta name="description" content="إحالاتي Ehalaty: منصة تبادل إحالات على تلجرام. ضيف إعلانك، نفّذ مهام الأعضاء التانيين، واجمع نقاط.">
+<meta property="og:title" content="إحالاتي | Ehalaty — تبادل الإحالات">
+<meta property="og:description" content="انشر إعلان قناتك أو جروبك أو بوتك، واعمل مهام الأعضاء التانيين واجمع نقاط. النقاط رصيد داخل المنصة للنشر.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://easy-cash-exchange.surge.sh/">
+<meta property="og:image" content="https://easy-cash-exchange.surge.sh/promo.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fdfcfb">
+<meta name="ecx-build" content="20261219200000">
+<meta http-equiv="cache-control" content="no-cache">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231f1a1c'/%3E%3Ccircle cx='41' cy='37' r='15' fill='%2373a89a'/%3E%3Ccircle cx='22' cy='43' r='7' fill='%23f4efec'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-512.png">
+<link rel="preconnect" href="https://stblxvucvidmbdmqhcnj.supabase.co" crossorigin>
+<link rel="dns-prefetch" href="https://stblxvucvidmbdmqhcnj.supabase.co">
+<link rel="preload" as="script" href="supabase.js?v=20261219200000">
+<link rel="stylesheet" href="styles.css?v=20261219200000">
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand">إحالاتي <em data-i18n="brandSub">Ehalaty · تبادل الإحالات</em></span>
+  <div class="top-actions">
+    <span class="balance" id="balance" hidden></span>
+    <div class="lang" role="group" aria-label="Language / اللغة">
+      <button type="button" class="lang-btn" data-lang="ar" aria-pressed="true">عربي</button>
+      <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+    </div>
+    <button type="button" class="btn ghost sm" id="signout" data-i18n="signOut" hidden>خروج</button>
+  </div>
+</header>
+
+<main>
+  <section id="view-auth" class="card auth" aria-labelledby="auth-title">
+    <h1 id="auth-title" data-i18n="authTitle">ادخل على إحالاتي</h1>
+    <p class="muted" data-i18n="authSub">تبادل إحالات على تلجرام: تنشر إعلان قناتك، وتعمل مهام الأعضاء التانيين، وتاخد نقاط.</p>
+
+    <h2 class="steps-title" data-i18n="howTitleShort">إزاي بيشتغل؟</h2>
+    <ol class="steps">
+      <li><div class="step-body"><b data-i18n="step1Title">سجّل بالإيميل</b><span data-i18n="step1">ثانية واحدة، من غير تأكيد إيميل.</span></div></li>
+      <li><div class="step-body"><b data-i18n="step2Title">انشر إعلانك</b><span data-i18n="step2">قناتك أو جروبك أو بوتك، وحدد المكافأة.</span></div></li>
+      <li><div class="step-body"><b data-i18n="step3Title">اجمع نقاط</b><span data-i18n="step3">اعمل مهام الأعضاء التانيين، والنقاط بتتحول لك لما يتأكدوا.</span></div></li>
+    </ol>
+    <p class="starter-hint" data-i18n="starterHint">كل حساب جديد بيبدأ بنقاط ترحيبية تكفي أول إعلان.</p>
+
+    <div class="seg" role="tablist">
+      <button type="button" data-mode="signin" class="on" aria-selected="true" data-i18n="signIn">دخول</button>
+      <button type="button" data-mode="signup" aria-selected="false" data-i18n="signUp">حساب جديد</button>
+    </div>
+
+    <form id="auth-form" method="post" novalidate>
+      <label for="email" data-i18n="email">الإيميل</label>
+      <input id="email" name="email" type="email" autocomplete="email" required>
+
+      <label for="password" data-i18n="password">كلمة السر</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required minlength="6">
+
+      <div id="signup-extra" hidden>
+        <label for="displayname" data-i18n="displayName">اسمك اللي هيظهر</label>
+        <input id="displayname" name="displayname" type="text" maxlength="40" autocomplete="nickname">
+      </div>
+
+      <button type="submit" class="btn primary" id="auth-submit" data-i18n="signIn">دخول</button>
+    </form>
+
+    <p id="auth-msg" class="msg" role="status" aria-live="polite"></p>
+    <p id="auth-ref" class="muted" style="font-size:13px;margin-top:8px" hidden></p>
+    <p id="auth-resend" style="margin-top:10px" hidden></p>
+    <p style="margin-top:14px;text-align:center"><a href="#promo" data-i18n="promoLink" style="font-size:13px;font-weight:600;color:var(--mint-ink)">لأصحاب القنوات: انشر عننا وخد نقاط</a></p>
+  </section>
+
+  <section id="view-promo" hidden></section>
+  <section id="view-packages" hidden></section>
+
+  <section id="view-app" hidden>
+    <nav class="tabs" id="tabs" aria-label="Sections"></nav>
+    <div id="panel" class="panel"></div>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* If this page is older than the deployed build, reload once, so nobody keeps running a stale copy. */
+(function () {
+  var BUILD = "20261219200000";
+  fetch("/version.json?t=" + Date.now(), { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (v) {
+      if (!v || !v.build || v.build === BUILD) return;
+      var key = "ecx.reloaded." + v.build;
+      try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, "1"); } catch (e) {}
+      location.reload();
+    })
+    .catch(function () {});
+})();
+</script>
+<script src="supabase.js?v=20261219200000"></script>
+<script type="module" src="app.js?v=20261219200000"></script>
+</body>
+</html>

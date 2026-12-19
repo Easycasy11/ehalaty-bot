@@ -123,8 +123,9 @@ class PgStore:
             raise StoreError("could not create the account")
         prof = self.profile(row["id"])
         if not prof:
-            self._exec("insert into public.profiles (id, display_name, points) values (%s, %s, %s)",
-                       (row["id"], name, int(self.setting("starter_points", 100) or 0)))
+            # no starter points here: they land on the first approved claim
+            self._exec("insert into public.profiles (id, display_name, points) values (%s, %s, 0)",
+                       (row["id"], name))
             prof = self.profile(row["id"])
         return self._link(tg_id, row["id"], username) if prof else None
 

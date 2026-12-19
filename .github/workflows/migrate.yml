@@ -23,6 +23,7 @@ on:
       - "sql/bot_member_code.sql"
       - "sql/bot_referral_pending.sql"
       - "sql/bot_starter_after_task.sql"
+      - "sql/promo_seen.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -63,3 +64,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_ai.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_referral_pending.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_starter_after_task.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/promo_seen.sql

@@ -566,35 +566,6 @@ def ask_language(chat_id, message_id=None):
         send(chat_id, text, language_keyboard())
 
 
-def tasks_keyboard():
-    return [[{"text": tr("🎯 شوف المهام"), "callback_data": "tasks"}]]
-
-
-def tasks_menu():
-    """The three task lists, so the notice can point at one button."""
-    return [
-        [{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"},
-         {"text": tr("👥 جروبات"), "callback_data": "list:group:0"}],
-        [{"text": tr("🤖 بوتات"), "callback_data": "list:bot:0"}],
-        back_row(),
-    ]
-
-
-def maybe_task_notice(chat_id, profile):
-    """A brand-new member hears how the signup reward is earned, once."""
-    if not profile or not profile.get("id"):
-        return
-    try:
-        if not store.needs_task_notice(profile["id"]):
-            return
-        store.mark_task_notice(profile["id"])
-    except Exception as exc:  # a notice must never break /start
-        log.warning("task notice: %s", exc)
-        return
-    send(chat_id, tr("🎁 للحصول على مكافأة التسجيل، اعمل مهمة واحدة على الأقل من قسم المهام"),
-         tasks_keyboard())
-
-
 def main_menu():
     return [
         [{"text": tr("⭐ TOP"), "callback_data": "top"}],
@@ -866,9 +837,8 @@ def member_card_text(row):
             log.warning("member card: could not read the invites: %s", exc)
             counts = {}
         if counts:
-            text += tr("\n👥 الدعوات: <b>%s</b> (محسوبة: <b>%s</b> · مستنية أول مهمة: <b>%s</b>) · نشط ٧ أيام: <b>%s</b>") % (
-                _num(counts.get("invited") or 0), _num(counts.get("paid") or 0),
-                _num(counts.get("pending") or 0), _num(counts.get("active7") or 0))
+            text += tr("\n👥 الدعوات: <b>%s</b> · نشط ٧ أيام: <b>%s</b>") % (
+                _num(counts.get("invited") or 0), _num(counts.get("active7") or 0))
     return text
 
 
@@ -1127,7 +1097,6 @@ def handle_start(chat_id, tg_user, text):
         return
     if gate_blocks(chat_id, tg_user, fresh=True):
         return
-    maybe_task_notice(chat_id, profile)
     show_menu(chat_id, tg_user)
 
 
@@ -4351,14 +4320,8 @@ def on_callback(cb):
                     log.error("set_language failed: %s", exc)
             set_lang(pick)
             send(chat_id, tr("✅ اتظبطت اللغة."), main_menu())
-            if profile:
-                maybe_task_notice(chat_id, profile)
             return
         ask_language(chat_id, message_id)
-        return
-    if head == "tasks":
-        answer_cb(cb_id)
-        send(chat_id, tr("🎯 <b>المهام</b>\n\nاختار نوع المهمة اللي تحب تعملها 👇"), tasks_menu())
         return
     if head == "gate":
         answer_cb(cb_id)

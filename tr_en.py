@@ -701,8 +701,14 @@ EN = {
         "Automatic translation.",
     "👥 دعواتك: <b>%s</b>\n":
         "👥 Your invites: <b>%s</b>\n",
-    "\n👥 الدعوات: <b>%s</b> · نشط ٧ أيام: <b>%s</b>":
-        "\n👥 Invites: <b>%s</b> · active 7 days: <b>%s</b>",
+    "\n👥 الدعوات: <b>%s</b> (محسوبة: <b>%s</b> · مستنية أول مهمة: <b>%s</b>) · نشط ٧ أيام: <b>%s</b>":
+        "\n👥 Invites: <b>%s</b> (paid: <b>%s</b> · waiting for a first task: <b>%s</b>) · active 7 days: <b>%s</b>",
+    "🎁 للحصول على مكافأة التسجيل، اعمل مهمة واحدة على الأقل من قسم المهام":
+        "🎁 To get your signup reward, do at least one task in the tasks section",
+    "🎯 شوف المهام":
+        "🎯 Show the tasks",
+    "🎯 <b>المهام</b>\n\nاختار نوع المهمة اللي تحب تعملها 👇":
+        "🎯 <b>Tasks</b>\n\nPick the kind of task you want to do 👇",
     "%s · %s · <b>%s</b> نقطة · 👥 %s":
         "%s · %s · <b>%s</b> points · 👥 %s",
 }

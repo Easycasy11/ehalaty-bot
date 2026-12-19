@@ -29,6 +29,8 @@ PAID = set()
 ISSUES = []
 AI_KEY = {"value": None, "provider": None, "ok_at": None, "error": None}
 INVITES = {"u1": 3, "u2": 0}
+PAID_INVITES = {"u1": 2}
+NEW_MEMBERS = set()
 STARS = {"stars": 0, "points": 0}
 REMINDERS = []
 AWARDED = {}
@@ -167,7 +169,17 @@ class FakeStore:
         return None
 
     def referral_counts(self, user_id):
-        return {"invited": INVITES.get(user_id, 0), "active7": 1 if INVITES.get(user_id) else 0}
+        invited = INVITES.get(user_id, 0)
+        paid = min(invited, PAID_INVITES.get(user_id, 0))
+        return {"invited": invited, "active7": 1 if invited else 0,
+                "paid": paid, "pending": invited - paid}
+
+    def needs_task_notice(self, user_id):
+        return user_id in NEW_MEMBERS
+
+    def mark_task_notice(self, user_id):
+        NEW_MEMBERS.discard(user_id)
+        return True
 
     def referral_counts_for(self, user_ids):
         return {i: INVITES.get(i, 0) for i in (user_ids or []) if i}
@@ -1849,6 +1861,21 @@ _card = "\n".join(texts(_mark))
 check("27b the admin card shows invites and the seven-day figure",
       "\u0627\u0644\u062f\u0639\u0648\u0627\u062a" in _card and "<b>3</b>" in _card
       and "\u0646\u0634\u0637" in _card, _card[:220])
+check("27b2 the card splits the paid invites from the ones still waiting",
+      "\u0645\u062d\u0633\u0648\u0628\u0629" in _card and "\u0645\u0633\u062a\u0646\u064a\u0629" in _card
+      and "<b>2</b>" in _card and "<b>1</b>" in _card, _card[:260])
+
+# the new member hears how the signup reward is earned, exactly once
+NEW_MEMBERS.add("u1")
+_mark = len(OUT)
+bot.maybe_task_notice(-100, {"id": "u1"})
+_notice = "\n".join(texts(_mark))
+check("27e a new member is told to do one task for the signup reward",
+      "\u0645\u0647\u0627\u0645" in _notice and "\u0645\u0643\u0627\u0641\u0623\u0629 \u0627\u0644\u062a\u0633\u062c\u064a\u0644" in _notice,
+      _notice[:220])
+_mark = len(OUT)
+bot.maybe_task_notice(-100, {"id": "u1"})
+check("27f the notice is not repeated", texts(_mark) == [], str(texts(_mark))[:160])
 
 _mark = len(OUT)
 cb("mem:page:0", OWNER)

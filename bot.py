@@ -826,9 +826,20 @@ def code_text(value):
 
 
 def member_card_text(row):
-    return (tr("🆔 <b>معرف العضو: %s</b>\n\n👤 %s\n💰 الرصيد: <b>%s</b> نقطة%s")
+    text = (tr("🆔 <b>معرف العضو: %s</b>\n\n👤 %s\n💰 الرصيد: <b>%s</b> نقطة%s")
             % (code_text(row.get("member_code")), html.escape(row.get("display_name") or tr("عضو")),
-               _num(row.get("points") or 0), tr("\n⛔ الحساب موقوف") if row.get("is_banned") else ""))
+               _num(row.get("points") or 0),
+               tr("\n⛔ الحساب موقوف") if row.get("is_banned") else ""))
+    if row.get("id"):
+        try:
+            counts = store.referral_counts(row["id"]) or {}
+        except Exception as exc:  # a display line must never break the card
+            log.warning("member card: could not read the invites: %s", exc)
+            counts = {}
+        if counts:
+            text += tr("\n👥 الدعوات: <b>%s</b> · نشط ٧ أيام: <b>%s</b>") % (
+                _num(counts.get("invited") or 0), _num(counts.get("active7") or 0))
+    return text
 
 
 def show_members(chat_id, message_id, tg_user, offset=0):
@@ -842,12 +853,18 @@ def show_members(chat_id, message_id, tg_user, offset=0):
     except StoreError as exc:
         log.error("members_page failed: %s", exc)
         rows, total = [], 0
+    try:
+        invite_counts = store.referral_counts_for([row.get("id") for row in rows]) or {}
+    except Exception as exc:
+        log.warning("members list: could not read the invite counts: %s", exc)
+        invite_counts = {}
     lines = [tr("👥 <b>الأعضاء</b> — %s عضو\n") % _num(total)]
     for row in rows:
-        lines.append(tr("%s · %s · <b>%s</b> نقطة")
+        lines.append(tr("%s · %s · <b>%s</b> نقطة · 👥 %s")
                      % (code_text(row.get("member_code")),
                         html.escape((row.get("display_name") or "")[:28]),
-                        _num(row.get("points") or 0)))
+                        _num(row.get("points") or 0),
+                        _num(invite_counts.get(row.get("id"), 0))))
     if not rows:
         lines.append(tr("مفيش أعضاء في الصفحة دي."))
     kb = [[{"text": tr("🔎 بحث بالمعرف"), "callback_data": "mem:find"}]]
@@ -991,6 +1008,13 @@ def show_balance(chat_id, message_id, tg_user):
             "إعلاناتك الشغالة: %s\n") % (fresh.get("points", 0), len(active)))
     if fresh.get("member_code"):
         text += tr("🆔 معرفك: <b>%s</b>\n") % code_text(fresh["member_code"])
+    try:
+        invites = store.referral_counts(fresh["id"]) or {}
+    except Exception as exc:  # a display line must never break the balance screen
+        log.warning("balance: could not read the invites: %s", exc)
+        invites = {}
+    if invites:
+        text += tr("👥 دعواتك: <b>%s</b>\n") % _num(invites.get("invited") or 0)
     if mine:
         text += "\n" + "\n".join(
             tr("%s %s · %s نقطة · %s") % (TYPE_ICON.get(m.get("type"), "•"), html.escape(m.get("title") or ""),
@@ -3590,14 +3614,14 @@ def week_window(now=None):
     return start, end, "W%s" % start.date().isoformat()
 
 
-def contest_sweep():
+def contest_sweep(now=None):
     """Pay the weekly bonus once, then stay quiet until the next week ends."""
     try:
         if int(store.setting("contest_enabled", 0) or 0) != 1:
             return 0
     except Exception:
         return 0
-    start, end, week = week_window()
+    start, end, week = week_window(now)
     marker = "contest_done:" + week
     try:
         if store.kv_get(marker):

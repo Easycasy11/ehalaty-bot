@@ -405,7 +405,204 @@ class PgStore:
                          " from public.profiles order by member_code"
                          " offset %s limit %s", (offset, limit))
 
+    def referral_counts(self, user_id):
+        """How many members this one invited, and how many of them did something in
+        the last seven days. Display only: nothing here moves points."""
+        row = self._one(
+            "select count(*)::int as invited,"
+            "       count(*) filter (where a.id is not null)::int as active7"
+            "  from public.referrals r"
+            "  left join lateral ("
+            "    select p.id from public.profiles p"
+            "     where p.id = r.invitee_id and ("
+            "       exists (select 1 from public.claims c"
+            "                where c.claimant_id = p.id and c.created_at >= now() - interval '7 days')"
+            "       or exists (select 1 from public.bot_translate_usage u"
+            "                where u.user_id = p.id and u.used_on >= (now() - interval '7 days')::date)"
+            "       or exists (select 1 from public.bot_links l join public.bot_reminders b"
+            "                on b.telegram_id = l.telegram_id"
+            "                where l.user_id = p.id and b.created_at >= now() - interval '7 days')"
+            "     )) a on true"
+            " where r.inviter_id = %s", (user_id,))
+        return {"invited": int((row or {}).get("invited") or 0),
+                "active7": int((row or {}).get("active7") or 0)}
+
+    def referral_counts_for(self, user_ids):
+        """The same counts for a whole page of members, in one query."""
+        ids = [i for i in (user_ids or []) if i]
+        if not ids:
+            return {}
+        rows = self._all(
+            "select r.inviter_id::text as user_id, count(*)::int as invited"
+            "  from public.referrals r where r.inviter_id::text = any(%s)"
+            " group by 1", (ids,))
+        return {row["user_id"]: int(row["invited"] or 0) for row in rows or []}
+
     def members_total(self):
+        row = self._one("select count(*) as n from public.profiles", None)
+        return int((row or {}).get("n") or 0)
+
+    def add_points(self, user_id, amount, reason, kind="grant"):
+        return self._one("select * from public.bot_add_points(%s, %s, %s, %s)",
+                         (user_id, amount, reason, kind))
+
+    # ---------- members whose Telegram blocked the bot ----------
+    def mark_notify_off(self, user_id):
+        self._exec("insert into public.bot_notify_off (user_id, blocked_at) values (%s, now())"
+                   " on conflict (user_id) do update set blocked_at = now()", (user_id,))
+        return True
+
+    def clear_notify_off(self, user_id):
+        self._exec("delete from public.bot_notify_off where user_id = %s", (user_id,))
+        return True
+
+    def notify_off(self, user_id):
+        return bool(self._one("select 1 from public.bot_notify_off where user_id = %s", (user_id,)))
+
+    # ---------- claims left on an ad that stayed paused ----------
+    def close_stale_paused_claims(self, days=None, limit=50):
+        return self._all("select * from public.close_stale_paused_claims(%s, %s)", (days, limit))
+
+    # ---------- translate: the member's characters today ----------
+    def translate_chars_today(self, user_id, day):
+        row = self._one("select chars from public.bot_translate_usage"
+                        " where user_id = %s and used_on = %s", (user_id, day))
+        return int(row["chars"]) if row else 0
+
+    def add_translate_chars(self, user_id, day, chars):
+        self._exec("insert into public.bot_translate_usage (user_id, used_on, chars)"
+                   " values (%s, %s, %s)"
+                   " on conflict (user_id, used_on) do update"
+                   " set chars = public.bot_translate_usage.chars + excluded.chars",
+                   (user_id, day, int(chars)))
+        return True
+
+    # ---------- growth: the daily post and the two-day nudge ----------
+    def account_counts(self):
+        return self._one("select * from public.bot_account_counts()")
+
+    def channel_posted(self, day):
+        return bool(self._one("select 1 from public.bot_channel_posts where post_date = %s", (day,)))
+
+    def record_channel_post(self, day, kind, chat_id=None, message_id=None):
+        self._exec("insert into public.bot_channel_posts (post_date, kind, chat_id, message_id)"
+                   " values (%s, %s, %s, %s) on conflict (post_date) do nothing",
+                   (day, kind, chat_id, message_id))
+
+    def nudge_candidates(self, hours_from=48, hours_to=72, limit=50):
+        """Members who joined in that window, invited nobody, and were never nudged."""
+        return self._all(
+            "select p.id, p.display_name, p.invite_code, p.language"
+            " from public.profiles p join public.bot_links b on b.user_id = p.id"
+            " where not p.is_test and not p.is_banned"
+            " and p.created_at <= now() - (%s || ' hours')::interval"
+            " and p.created_at > now() - (%s || ' hours')::interval"
+            " and not exists (select 1 from public.referrals r where r.inviter_id = p.id)"
+            " and not exists (select 1 from public.bot_nudges n where n.user_id = p.id)"
+            " order by p.created_at limit %s",
+            (str(hours_from), str(hours_to), int(limit)))
+
+    def mark_nudged(self, user_id):
+        self._exec("insert into public.bot_nudges (user_id) values (%s)"
+                   " on conflict (user_id) do nothing", (user_id,))
+
+    # ---------- referrals ----------
+    def invite_link(self, code):
+        """The bot's own deep link, so a referral is credited inside Telegram."""
+        base = "https://t.me/" + os.environ.get("BOT_USERNAME", "EhalatyaiBot").lstrip("@")
+        return "%s?start=%s" % (base, code) if code else base
+
+    def attribute_referral(self, user_id, code):
+        row = self._one("select public.bot_attribute_referral(%s, %s) as r", (user_id, code))
+        return row["r"] if row else None
+
+    # ---------- free extras: caches, reminders, group settings, weekly contest ----------
+    def kv_get(self, key):
+        row = self._one("select value from public.bot_kv where key = %s", (key,))
+        return row["value"] if row else None
+
+    def kv_set(self, key, value):
+        self._exec("insert into public.bot_kv (key, value, updated_at) values (%s, %s::jsonb, now())"
+                   " on conflict (key) do update set value = excluded.value, updated_at = now()",
+                   (key, json.dumps(value, default=str)))
+        return True
+
+    def add_reminder(self, tg_id, text, due_at):
+        return self._one("insert into public.bot_reminders (telegram_id, text, due_at)"
+                         " values (%s, %s, %s) returning id, text, due_at", (tg_id, text, due_at))
+
+    def due_reminders(self, limit=50):
+        return self._all("select id, telegram_id, text, due_at from public.bot_reminders"
+                         " where sent_at is null and due_at <= now() order by due_at limit %s", (limit,))
+
+    def mark_reminder_sent(self, reminder_id):
+        self._exec("update public.bot_reminders set sent_at = now() where id = %s", (reminder_id,))
+        return True
+
+    def my_reminders(self, tg_id, limit=10):
+        return self._all("select id, text, due_at from public.bot_reminders"
+                         " where telegram_id = %s and sent_at is null order by due_at limit %s", (tg_id, limit))
+
+    def delete_reminder(self, reminder_id, tg_id):
+        self._exec("delete from public.bot_reminders where id = %s and telegram_id = %s", (reminder_id, tg_id))
+        return True
+
+    def group_settings(self, chat_id):
+        return self._one("select chat_id, title, antilink, welcome, welcome_text"
+                         " from public.bot_group_settings where chat_id = %s", (chat_id,))
+
+    def set_group_settings(self, chat_id, title=None, **fields):
+        wanted = {k: v for k, v in fields.items()
+                  if k in ("antilink", "welcome", "welcome_text") and v is not None}
+        self._exec("insert into public.bot_group_settings (chat_id, title) values (%s, %s)"
+                   " on conflict (chat_id) do update set title = coalesce(excluded.title,"
+                   " public.bot_group_settings.title), updated_at = now()", (chat_id, title))
+        for key, value in wanted.items():
+            self._exec("update public.bot_group_settings set %s = %%s, updated_at = now() where chat_id = %%s" % key,
+                       (value, chat_id))
+        return self.group_settings(chat_id)
+
+    def week_earners(self, start, end, limit=3):
+        return self._all("select user_id, earned from public.bot_week_earners(%s, %s, %s)",
+                         (start, end, int(limit)))
+
+    def top_members(self, limit=3):
+        return self._all("select user_id, earned from public.bot_top_members(%s)", (int(limit),))
+
+    def award_week(self, week, place, user_id, amount):
+        row = self._one("select public.bot_award_week(%s, %s, %s, %s) as ok",
+                        (week, int(place), user_id, int(amount)))
+        return bool(row and row["ok"])
+
+    # ---------- TOP: partner channels ----------
+    TOP_COLS = "id, title, handle, link, description, sort_order, hidden"
+
+    def top_channels(self, include_hidden=False):
+        where = "" if include_hidden else " where hidden = false"
+        return self._all("select %s from public.bot_top_channels%s order by sort_order, id"
+                         % (self.TOP_COLS, where))
+
+    def top_channel(self, channel_id):
+        return self._one("select %s from public.bot_top_channels where id = %%s" % self.TOP_COLS,
+                         (channel_id,))
+
+    def add_top_channel(self, title, handle, link, description, sort_order):
+        return self._one(
+            "insert into public.bot_top_channels (title, handle, link, description, sort_order)"
+            " values (%s, %s, %s, %s, %s) returning %s"
+            % ("%s, %s, %s, %s, %s", self.TOP_COLS),
+            (title, handle, link, description, int(sort_order)),
+        )
+
+    def set_top_channel_hidden(self, channel_id, hidden):
+        self._exec("update public.bot_top_channels set hidden = %s, updated_at = now() where id = %s",
+                   (bool(hidden), channel_id))
+        return self.top_channel(channel_id)
+
+    def delete_top_channel(self, channel_id):
+        self._exec("delete from public.bot_top_channels where id = %s", (channel_id,))
+        return True
+
         row = self._one("select count(*) as n from public.profiles", None)
         return int((row or {}).get("n") or 0)
 

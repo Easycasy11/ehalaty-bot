@@ -699,4 +699,10 @@ EN = {
         "🌐 <b>Translation</b>\n\n<b>%s</b>\n\n<i>Original:</i> %s\n\nAutomatic translation.",
     "ترجمة آلية.":
         "Automatic translation.",
+    "👥 دعواتك: <b>%s</b>\n":
+        "👥 Your invites: <b>%s</b>\n",
+    "\n👥 الدعوات: <b>%s</b> · نشط ٧ أيام: <b>%s</b>":
+        "\n👥 Invites: <b>%s</b> · active 7 days: <b>%s</b>",
+    "%s · %s · <b>%s</b> نقطة · 👥 %s":
+        "%s · %s · <b>%s</b> points · 👥 %s",
 }

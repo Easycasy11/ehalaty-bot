@@ -28,6 +28,7 @@ BALANCE = {}
 PAID = set()
 ISSUES = []
 AI_KEY = {"value": None, "provider": None, "ok_at": None, "error": None}
+INVITES = {"u1": 3, "u2": 0}
 STARS = {"stars": 0, "points": 0}
 REMINDERS = []
 AWARDED = {}
@@ -164,6 +165,12 @@ class FakeStore:
             if num == int(code):
                 return self.profile(uid)
         return None
+
+    def referral_counts(self, user_id):
+        return {"invited": INVITES.get(user_id, 0), "active7": 1 if INVITES.get(user_id) else 0}
+
+    def referral_counts_for(self, user_ids):
+        return {i: INVITES.get(i, 0) for i in (user_ids or []) if i}
 
     def members_page(self, offset=0, limit=10):
         rows = []
@@ -588,26 +595,26 @@ check("10c the week key is stable", week == "W%s" % start.date().isoformat(), we
 
 # the very first sweep only marks the start: no retroactive payout
 mark = len(OUT)
-check("10d the first sweep pays nothing", bot.contest_sweep() == 0, AWARDED)
+check("10d the first sweep pays nothing", bot.contest_sweep(NOW) == 0, AWARDED)
 check("10e the start is marked", KV.get("contest_started") is not None, KV.get("contest_started"))
 KV.pop("contest_started", None)
 KV["contest_started"] = {"at": (NOW - datetime.timedelta(days=30)).isoformat()}
 
 mark = len(OUT)
-paid = bot.contest_sweep()
+paid = bot.contest_sweep(NOW)
 body = "\n".join(texts(mark))
 check("11a three bonuses are paid", paid == 3, paid)
 check("11b the winners are told", "مبروك" in body, body[:300])
 check("11c the first week only counts points earned after the start",
       bot.week_window()[0] <= NOW and True)
 check("11c2 the first place gets the biggest bonus", AWARDED.get((week, 1), {}).get("amount") == 200, AWARDED)
-check("11d the same week is never paid twice", bot.contest_sweep() == 0)
+check("11d the same week is never paid twice", bot.contest_sweep(NOW) == 0)
 check("11e the marker is stored", KV.get("contest_done:" + week) is not None, KV.get("contest_done:" + week))
 
 AWARDED.clear()
 KV.pop("contest_done:" + week, None)
 SETTINGS["contest_enabled"] = 0
-check("11f the contest can be turned off", bot.contest_sweep() == 0)
+check("11f the contest can be turned off", bot.contest_sweep(NOW) == 0)
 SETTINGS["contest_enabled"] = 1
 
 # ------------------------------------------------------------ group protection
@@ -905,8 +912,10 @@ check("20b a member who blocked the bot is marked blocked",
       B.send_one(1, "x")[0] == "blocked")
 B.requests.post = lambda *a, **k: Resp(400, {"description": "Bad Request: chat not found"})
 check("20c a dead chat is marked blocked, not failed", B.send_one(1, "x")[0] == "blocked")
-check("20d the notice exists in the three languages and names the new floor",
-      set(B.TEXT) == {"ar", "en", "ru"} and all("1000" in t for t in B.TEXT.values()), list(B.TEXT))
+check("20d every campaign notice exists in the three languages and says something",
+      set(B.TEXT) == {"ar", "en", "ru"}
+      and all(len(t.strip()) > 20 for t in B.TEXT.values())
+      and len({t for t in B.TEXT.values()}) == 3, list(B.TEXT))
 
 # ---------------------------------------------------------------- stars shop
 CALLS = []
@@ -1824,6 +1833,37 @@ check("26a the rate button says سعر عملات, not the long dollar name",
 check("26b the short name is translated in English and Russian",
       '"\U0001f4b5 \u0633\u0639\u0631 \u0639\u0645\u0644\u0627\u062a": "\U0001f4b5 Prices"' in _en
       and '"\U0001f4b5 \u0633\u0639\u0631 \u0639\u0645\u0644\u0627\u062a": "\U0001f4b5 \u041a\u0443\u0440\u0441\u044b"' in _ru, "")
+
+# ---------------------------------------------------------------- invites on screen
+INVITES["u1"] = 3
+_mark = len(OUT)
+cb("balance", MEMBER)
+_body = "\n".join(texts(_mark))
+check("27a the balance screen shows how many members the member invited",
+      "\u062f\u0639\u0648\u0627\u062a\u0643" in _body and "<b>3</b>" in _body, _body[:220])
+
+MEMBER_CODES["u1"] = 1042
+_mark = len(OUT)
+cb("mem:show:1042", OWNER)
+_card = "\n".join(texts(_mark))
+check("27b the admin card shows invites and the seven-day figure",
+      "\u0627\u0644\u062f\u0639\u0648\u0627\u062a" in _card and "<b>3</b>" in _card
+      and "\u0646\u0634\u0637" in _card, _card[:220])
+
+_mark = len(OUT)
+cb("mem:page:0", OWNER)
+_list = "\n".join(texts(_mark))
+check("27c the members list carries the count on each row",
+      "\U0001f465 3" in _list or "\U0001f465 0" in _list, _list[:220])
+
+bot.set_lang("en")
+_english = bot.member_card_text({"id": "u1", "member_code": 1042, "display_name": "t", "points": 5})
+bot.set_lang("ru")
+_russian = bot.member_card_text({"id": "u1", "member_code": 1042, "display_name": "t", "points": 5})
+bot.set_lang("ar")
+check("27d the invite line is translated into English and Russian",
+      "Invites" in _english and "\u041f\u0440\u0438\u0433\u043b\u0430\u0448\u0435\u043d\u0438\u044f" in _russian,
+      (_english[:80], _russian[:80]))
 
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))

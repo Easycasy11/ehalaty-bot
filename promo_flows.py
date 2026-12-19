@@ -46,6 +46,9 @@ class FakeStore:
     def telegram_id_for(self, uid):
         return self.tg.get(uid)
 
+    def linked_profile(self, tg_id):
+        return None
+
     def profile(self, uid):
         return {"id": uid, "language": self.lang.get(uid, "ar")}
 
@@ -89,7 +92,7 @@ check("admin told about a new order", a == 1 and c == 0, (a, c))
 check("admin message goes to the admin telegram", SENT and SENT[0]["chat"] == 2087148835)
 kb = SENT[0]["kb"] if SENT else None
 check("approve/reject buttons", kb and kb[0][0]["callback_data"] == "promo:ok:o1"
-      and kb[0][1]["callback_data"] == "promo:no:o1", kb)
+      and kb[0][1]["callback_data"] == "promo:noreason:o1", kb)
 check("order summary in the admin message", "500" in SENT[0]["text"] and "20" in SENT[0]["text"])
 
 # 2. approve -> customer gets the wallet, the network and the warning
@@ -121,6 +124,36 @@ bot.promo_decide(cb("no", "o3"), ["promo", "no", "o3"], 2087148835, 11, {"id": 2
 check("rejected recorded", bot.store.orders["o3"]["status"] == "rejected")
 check("customer told it was rejected", any("اترفض" in m["text"] for m in SENT if m["chat"] == 999), SENT)
 check("reject reason stored", bot.store.orders["o3"]["reject_reason"] == "مرفوض من الإدارة")
+
+# 5b. the reject button offers ready-made reasons instead of typing
+SENT.clear(); EDITED.clear(); order("o7")
+bot.promo_decide(cb("noreason", "o7"), ["promo", "noreason", "o7"], 2087148835, 21, {"id": 2087148835})
+kb = EDITED[0]["kb"] if EDITED else None
+codes = [row[0]["callback_data"] for row in (kb or [])]
+check("reject opens the reason menu", "promo:rx:o7:photo" in codes and "promo:rx:o7:join" in codes
+      and "promo:rx:o7:dup" in codes and "promo:rx:o7:missing" in codes, codes)
+check("the reason menu offers a typed reason and a way back",
+      "promo:rxt:o7" in codes and "promo:back:o7" in codes, codes)
+check("nothing is rejected before a reason is picked", bot.store.orders["o7"]["status"] == "pending")
+
+# 5c. picking a reason stores it and tells the customer
+SENT.clear()
+bot.promo_decide(cb("rx", "o7"), ["promo", "rx", "o7", "photo"], 2087148835, 21, {"id": 2087148835})
+check("picked reason is stored", bot.store.orders["o7"]["reject_reason"] == "الصورة/الإثبات مش واضح",
+      bot.store.orders["o7"]["reject_reason"])
+cust = [m["text"] for m in SENT if m["chat"] == 999]
+check("customer is told the reason", bool(cust) and "الصورة/الإثبات مش واضح" in cust[0], cust)
+
+# 5d. a typed reason goes through the same door
+SENT.clear(); order("o8")
+bot.promo_decide(cb("rxt", "o8"), ["promo", "rxt", "o8"], 2087148835, 23, {"id": 2087148835})
+check("typing a reason is asked for", bot.SESSIONS.get(2087148835, {}).get("step") == "promo_reason",
+      bot.SESSIONS.get(2087148835))
+bot.on_message({"chat": {"id": 2087148835, "type": "private"}, "from": {"id": 2087148835},
+                "text": "اللينك مش شغال"})
+check("typed reason is stored", bot.store.orders["o8"]["reject_reason"] == "اللينك مش شغال",
+      bot.store.orders["o8"])
+check("typed reason clears the waiting state", not bot.SESSIONS.get(2087148835))
 
 # 6. someone who is not an admin cannot decide
 SENT.clear(); order("o4")

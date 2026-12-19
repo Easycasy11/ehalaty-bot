@@ -1350,10 +1350,29 @@ def promo_admin_buttons(row, status=None):
     oid = row.get("id")
     if status == "pending":
         return [[{"text": "✅ موافقة", "callback_data": "promo:ok:%s" % oid},
-                 {"text": "❌ رفض", "callback_data": "promo:no:%s" % oid}]]
+                 {"text": "❌ رفض", "callback_data": "promo:noreason:%s" % oid}]]
     if status == "approved":
         return [[{"text": "💰 تم استلام الدفع", "callback_data": "promo:paid:%s" % oid}]]
     return None
+
+
+# The four reasons an admin picks from, so a rejection never needs typing. The
+# phrase itself is what gets stored, which keeps the admin card readable and
+# lets the customer read it in their own language.
+PROMO_REASONS = [
+    ("photo", "الصورة/الإثبات مش واضح"),
+    ("join", "الحساب مش دخل القناة"),
+    ("dup", "إثبات مكرر"),
+    ("missing", "البيانات الناقصة"),
+]
+
+
+def promo_reason_buttons(oid):
+    rows = [[{"text": tr(text), "callback_data": "promo:rx:%s:%s" % (oid, code)}]
+            for code, text in PROMO_REASONS]
+    rows.append([{"text": tr("✍️ سبب تاني (اكتب)"), "callback_data": "promo:rxt:%s" % oid}])
+    rows.append([{"text": tr("↩️ رجوع"), "callback_data": "promo:back:%s" % oid}])
+    return rows
 
 
 def promo_customer_text(row):
@@ -1368,7 +1387,7 @@ def promo_customer_text(row):
         return (tr("💰 <b>اتأكد دفعك — شكرًا!</b>\n\n%s\n\n"
                    "هيبدأ عرض قناتك على %s مشترك في أقرب وقت.")
                 % (summary, row.get("package_size")))
-    reason = html.escape(row.get("reject_reason") or "")
+    reason = html.escape(tr(row.get("reject_reason") or ""))
     return (tr("❌ <b>طلب الباقة اترفض</b>\n\n%s\n\n%s")
             % (summary, reason or tr("لو حابب تعرف السبب، كلّمنا هنا.")))
 
@@ -1446,16 +1465,39 @@ def promo_decide(cb, parts, chat_id, message_id, tg_user):
         answer_cb(cb_id, "الطلب مش موجود.", alert=True)
         return
     status = row.get("status")
+    if action == "noreason":
+        if status not in ("pending", "approved"):
+            answer_cb(cb_id, "الطلب ده اتقرر خلاص.", alert=True)
+            return
+        answer_cb(cb_id)
+        edit(chat_id, message_id, promo_admin_card(row) + "\n\n" + tr("اختار سبب الرفض:"),
+             promo_reason_buttons(oid))
+        return
+    if action == "back":
+        answer_cb(cb_id)
+        edit(chat_id, message_id, promo_admin_card(row), promo_admin_buttons(row))
+        return
+    if action == "rxt":
+        if status not in ("pending", "approved"):
+            answer_cb(cb_id, "الطلب ده اتقرر خلاص.", alert=True)
+            return
+        answer_cb(cb_id)
+        SESSIONS[chat_id] = {"step": "promo_reason", "order": oid}
+        edit(chat_id, message_id,
+             promo_admin_card(row) + "\n\n" + tr("اكتب سبب الرفض في رسالة واحدة، وأنا هبعته للعميل."), None)
+        return
     if action == "ok":
         if status != "pending":
             answer_cb(cb_id, "الطلب ده اتقرر خلاص.", alert=True)
             return
         new_status, note, reply = "approved", None, "اتوافق ✅"
-    elif action == "no":
+    elif action in ("no", "rx"):
         if status not in ("pending", "approved"):
             answer_cb(cb_id, "الطلب ده اتقرر خلاص.", alert=True)
             return
-        new_status, note, reply = "rejected", "مرفوض من الإدارة", "اترفض ❌"
+        code = parts[3] if len(parts) > 3 else ""
+        note = dict(PROMO_REASONS).get(code) or "مرفوض من الإدارة"
+        new_status, reply = "rejected", "اترفض ❌"
     elif action == "paid":
         if status not in ("approved", "paid"):
             answer_cb(cb_id, "الطلب لسه مااتوافقش.", alert=True)
@@ -1473,6 +1515,30 @@ def promo_decide(cb, parts, chat_id, message_id, tg_user):
     answer_cb(cb_id, reply)
     log.info("promo order %s -> %s (admin %s)", oid, new_status, tg_user.get("id"))
     edit(chat_id, message_id, promo_admin_card(updated, new_status), promo_admin_buttons(updated, new_status))
+    promo_sweep()
+
+
+def promo_reject_typed(chat_id, tg_user, oid, reason):
+    """The admin typed a reason: reject with it, in the same shape as the buttons."""
+    try:
+        row = store.promo_order(oid) if oid else None
+    except StoreError as exc:
+        log.error("promo: could not read order %s: %s", oid, exc)
+        row = None
+    if not row:
+        send(chat_id, tr("الطلب مش موجود."))
+        return
+    if row.get("status") not in ("pending", "approved"):
+        send(chat_id, tr("الطلب ده اتقرر خلاص."))
+        return
+    try:
+        store.set_promo_order_status(oid, "rejected", reason)
+    except StoreError as exc:
+        log.error("promo: rejecting %s failed: %s", oid, exc)
+        send(chat_id, tr("التحديث فشل، جرّب تاني."))
+        return
+    log.info("promo order %s -> rejected with a typed reason (admin %s)", oid, tg_user.get("id"))
+    send(chat_id, tr("اترفض ❌ — والسبب: %s") % html.escape(reason))
     promo_sweep()
 
 
@@ -4640,6 +4706,18 @@ def on_message(message):
     shown = "<redacted>" if text.lower().startswith("/setai") else (
         (message.get("text") or message.get("caption") or "<photo>").strip()[:60])
     log.info("msg from %s @%s: %s", tg_user.get("id"), tg_user.get("username"), shown)
+    session = SESSIONS.get(chat_id) or {}
+    if session.get("step") == "promo_reason":
+        reason = (message.get("text") or "").strip()[:300]
+        if tg_user.get("id") not in promo_admin_chats():
+            SESSIONS.pop(chat_id, None)
+        elif not reason:
+            send(chat_id, tr("اكتب سبب الرفض كنص، أو اضغط «↩️ رجوع» في الكارت."))
+            return
+        else:
+            SESSIONS.pop(chat_id, None)
+            promo_reject_typed(chat_id, tg_user, session.get("order"), reason)
+            return
     if text.lower().startswith("/setai"):
         handle_setai(chat_id, tg_user, text, message.get("message_id"))
         return

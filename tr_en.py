@@ -711,4 +711,30 @@ EN = {
         "🎯 <b>Tasks</b>\n\nPick the kind of task you want to do 👇",
     "%s · %s · <b>%s</b> نقطة · 👥 %s":
         "%s · %s · <b>%s</b> points · 👥 %s",
+    "الصورة/الإثبات مش واضح":
+        "The screenshot/proof is not clear",
+    "الحساب مش دخل القناة":
+        "The account did not join the channel",
+    "إثبات مكرر":
+        "Duplicate proof",
+    "البيانات الناقصة":
+        "The details are incomplete",
+    "✍️ سبب تاني (اكتب)":
+        "✍️ Another reason (type it)",
+    "↩️ رجوع":
+        "↩️ Back",
+    "اختار سبب الرفض:":
+        "Pick the reason for the rejection:",
+    "اكتب سبب الرفض في رسالة واحدة، وأنا هبعته للعميل.":
+        "Type the reason in one message and I will send it to the customer.",
+    "اكتب سبب الرفض كنص، أو اضغط «↩️ رجوع» في الكارت.":
+        "Type the reason as text, or press «↩️ Back» on the card.",
+    "اترفض ❌ — والسبب: %s":
+        "Rejected ❌ — reason: %s",
+    "التحديث فشل، جرّب تاني.":
+        "The update failed, try again.",
+    "الطلب ده اتقرر خلاص.":
+        "This order has already been decided.",
+    "الطلب مش موجود.":
+        "That order does not exist.",
 }

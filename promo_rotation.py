@@ -7,7 +7,14 @@ the workflow has no cron until Mohamed confirms, and a dispatch is the only way
 to run it.
 
     promo_rotation_index    which post is next (0, 1, 2, ...)
-    promo_daily_channel     the chat the daily post goes to (default @Easycash26)
+    promo_daily_channels    the list of chats one run posts to (bot_kv, a JSON list)
+
+The channel list lives in bot_kv, so a channel is added or removed without
+touching this file:
+
+    python promo_rotation.py --set-channels "@Easycash26,@Arabesque20"
+
+which only stores the list and prints it; it posts nothing.
 """
 import sys
 
@@ -38,43 +45,71 @@ POSTS = [
 ]
 
 
-CHANNEL = "@Easycash26"   # the only channel Mohamed has cleared for the rotation
+DEFAULT_CHANNELS = ["@Easycash26"]   # used only when no list has been saved
 
 
-def main():
-    store = bot.store
-    index = int(store.setting("promo_rotation_index", 0) or 0)
-    channel = CHANNEL
-    image, caption = POSTS[index % len(POSTS)]
+def channels(store):
+    stored = store.kv_get("promo_daily_channels")
+    if isinstance(stored, list) and stored:
+        return [str(c).strip() for c in stored if str(c).strip()]
+    return list(DEFAULT_CHANNELS)
 
-    chat = bot.call("getChat", chat_id=channel) or {}
-    if not chat.get("id"):
-        print("could not resolve %s: %s" % (channel, chat))
-        return 1
-    print("channel: id=%s title=%r username=@%s" % (chat.get("id"), chat.get("title"), chat.get("username")))
-    print("rotation index: %s -> post %s (%s)" % (index, (index % len(POSTS)) + 1, image))
 
+def post_one(chat_id, image, caption):
     with open(image, "rb") as handle:
         response = requests.post(
             bot.API + "sendPhoto",
-            data={"chat_id": chat["id"], "caption": caption},
+            data={"chat_id": chat_id, "caption": caption},
             files={"photo": handle},
             timeout=120,
         )
     data = response.json()
     print("telegram ok:", data.get("ok"), data.get("description") or "")
     if not data.get("ok"):
-        return 1
+        return None
     result = data.get("result") or {}
     landed = result.get("chat") or {}
-    print("message_id:", result.get("message_id"))
-    print("landed in: id=%s title=%r username=@%s"
+    print("  message_id:", result.get("message_id"))
+    print("  landed in: id=%s title=%r username=@%s"
           % (landed.get("id"), landed.get("title"), landed.get("username")))
+    return result.get("message_id")
 
+
+def main():
+    store = bot.store
+    if len(sys.argv) > 2 and sys.argv[1] == "--set-channels":
+        wanted = [c.strip() for c in sys.argv[2].split(",") if c.strip()]
+        if not wanted:
+            print("refusing: an empty channel list would stop the rotation silently")
+            return 1
+        store.kv_set("promo_daily_channels", wanted)
+        print("saved promo_daily_channels:", wanted)
+        return 0
+
+    index = int(store.setting("promo_rotation_index", 0) or 0)
+    image, caption = POSTS[index % len(POSTS)]
+    targets = channels(store)
+    print("rotation index: %s -> post %s (%s)" % (index, (index % len(POSTS)) + 1, image))
+    print("channels:", targets)
+
+    failed = 0
+    for target in targets:
+        chat = bot.call("getChat", chat_id=target) or {}
+        if not chat.get("id"):
+            print("could not resolve %s: %s" % (target, chat))
+            failed += 1
+            continue
+        print("channel: id=%s title=%r username=@%s" % (chat.get("id"), chat.get("title"), chat.get("username")))
+        if not post_one(chat["id"], image, caption):
+            failed += 1
+
+    if failed == len(targets):
+        print("nothing was posted, so the index stays at", index)
+        return 1
     store._exec("insert into public.app_settings (key, value) values ('promo_rotation_index', %s)"
                 " on conflict (key) do update set value = excluded.value", (index + 1,))
-    print("next index:", index + 1)
-    return 0
+    print("posted to %s of %s channels, next index: %s" % (len(targets) - failed, len(targets), index + 1))
+    return 0 if not failed else 1
 
 
 if __name__ == "__main__":

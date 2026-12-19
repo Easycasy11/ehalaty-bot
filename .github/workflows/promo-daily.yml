@@ -3,8 +3,9 @@ name: promo-daily
 # One post a day, rotating through the three approved posts, to every channel
 # in the saved list. 18:00 UTC is 20:00 in Cairo (UTC+2 in winter).
 #
-# The channel list lives in bot_kv, not in this file: dispatch this workflow
-# with set_channels and it saves the list and stops without posting.
+# The channel list and the first allowed day live in bot_kv, not in this file.
+# Dispatching with set_channels or start_date saves that value and stops
+# without posting; a scheduled run (or a dispatch with no inputs) posts.
 on:
   schedule:
     - cron: "0 18 * * *"
@@ -31,29 +32,21 @@ jobs:
           python-version: "3.11"
       - name: install
         run: pip install -r requirements.txt
-      - name: save the channel list
-        if: github.event.inputs.set_channels != ''
+      - name: run
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           SITE_URL: ${{ secrets.SITE_URL }}
           CHANNELS: ${{ github.event.inputs.set_channels }}
-        run: python promo_rotation.py --set-channels "$CHANNELS"
-      - name: save the start date
-        if: github.event.inputs.start_date != ''
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          SITE_URL: ${{ secrets.SITE_URL }}
           START: ${{ github.event.inputs.start_date }}
-        run: python promo_rotation.py --set-start "$START"
-      - name: post
-        if: github.event.inputs.set_channels == '' && github.event.inputs.start_date == 
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          SITE_URL: ${{ secrets.SITE_URL }}
-        run: python promo_rotation.py
+        run: |
+          if [ -n "$CHANNELS" ]; then
+            python promo_rotation.py --set-channels "$CHANNELS"
+            exit $?
+          fi
+          if [ -n "$START" ]; then
+            python promo_rotation.py --set-start "$START"
+            exit $?
+          fi
+          python promo_rotation.py

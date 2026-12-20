@@ -1,14 +1,14 @@
 name: promo-daily
 
 # One post a day, rotating through the three approved posts, to every channel
-# in the saved list. 08:00 UTC is 10:00 in Cairo (UTC+2 in winter).
+# in the saved list. 08,12,16,19 UTC = 10:00, 14:00, 18:00, 21:00 in Cairo (UTC+2 in winter).
 #
 # The channel list and the first allowed day live in bot_kv, not in this file.
 # Dispatching with set_channels or start_date saves that value and stops
 # without posting; a scheduled run (or a dispatch with no inputs) posts.
 on:
   schedule:
-    - cron: "0 8 * * *"
+    - cron: "0 8,12,16,19 * * *"
   workflow_dispatch:
     inputs:
       set_channels:

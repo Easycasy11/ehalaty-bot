@@ -108,11 +108,13 @@ def main():
         print("nothing to do: the rotation starts on %s (today is %s)" % (start, today))
         return 0
 
-    # One post a day, whatever runs and whenever they run: the day itself is
-    # claimed in the database with a single conditional upsert, so a manual run
-    # and a late scheduled run can never both post. The loser reads no row back.
-    if not claim_day(store, "promo_last_post_date", today):
-        print("already posted today (%s), nothing to do" % today)
+    # One post per slot, whatever runs and whenever they run: the slot (the UTC
+    # date plus the hour it runs in) is claimed in the database with a single
+    # conditional upsert, so two runs in the same slot can never both post.
+    # Four slots a day are allowed; a second post inside one slot is not.
+    slot = "%s-%s" % (today, datetime.now(timezone.utc).strftime("%H"))
+    if not claim_day(store, "promo_last_slot", slot):
+        print("already posted in slot %s, nothing to do" % slot)
         return 0
 
     if len(sys.argv) > 2 and sys.argv[1] == "--set-channels":
@@ -143,8 +145,8 @@ def main():
 
     if failed == len(targets):
         print("nothing was posted, so the index stays at", index)
-        # nothing went out at all: give the day back so a retry can post
-        release_day(store, "promo_last_post_date")
+        # nothing went out at all: give the slot back so a retry can post
+        release_day(store, "promo_last_slot")
         return 1
     store._exec("insert into public.app_settings (key, value) values ('promo_rotation_index', %s)"
                 " on conflict (key) do update set value = excluded.value", (index + 1,))

@@ -433,11 +433,14 @@ class PgStore:
                 "active7": int((row or {}).get("active7") or 0)}
 
     def needs_task_notice(self, user_id):
-        """True only for a member who joined minutes ago and never heard it."""
+        """True for a member who still has no points and never heard how to earn
+        the signup reward. No time window: someone who signs up on the site and
+        only opens the bot a day later still needs to be told, otherwise their
+        balance just sits at zero with no explanation."""
         row = self._one(
             "select 1 as ok from public.profiles"
             " where id = %s and task_notice_at is null"
-            "   and created_at >= now() - interval '2 hours'", (user_id,))
+            "   and starter_paid_at is null and coalesce(points, 0) = 0", (user_id,))
         return bool(row)
 
     def mark_task_notice(self, user_id):

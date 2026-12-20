@@ -1,0 +1,70 @@
+name: group-daily
+
+# Four promo posts a day to every group where the bot is an admin, the same
+# texts and images the channels get: 08,12,16,19 UTC = 10:00, 14:00, 18:00,
+# 21:00 in Cairo (UTC+2 in winter), one text per slot and never the same text
+# twice inside a day.
+#
+# The group list lives in bot_kv (group_daily_chats), not in this file.
+# Dispatching with set_groups saves that list and stops without posting;
+# check (or audit) looks the groups up without sending anything.
+on:
+  schedule:
+    - cron: "0 8,12,16,19 * * *"
+  workflow_dispatch:
+    inputs:
+      set_groups:
+        description: "Save this group list (comma separated ids or @handles) and stop without posting"
+        required: false
+      check:
+        description: "Look these groups up read-only (comma separated ids or @handles)"
+        required: false
+      audit:
+        description: "Check the saved list read-only: type anything to run it"
+        required: false
+      dry:
+        description: "Print the next post and the group list, send nothing: type anything"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: run
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          GROUPS: ${{ github.event.inputs.set_groups }}
+          CHECK: ${{ github.event.inputs.check }}
+          AUDIT: ${{ github.event.inputs.audit }}
+          DRY: ${{ github.event.inputs.dry }}
+        run: |
+          if [ -n "$GROUPS" ]; then
+            python group_daily.py --set-groups "$GROUPS"
+            exit $?
+          fi
+          if [ -n "$CHECK" ]; then
+            python group_daily.py --check "$CHECK"
+            exit $?
+          fi
+          if [ -n "$AUDIT" ]; then
+            python group_daily.py --audit
+            exit $?
+          fi
+          if [ -n "$DRY" ]; then
+            python group_daily.py --dry
+            exit $?
+          fi
+          python group_daily.py

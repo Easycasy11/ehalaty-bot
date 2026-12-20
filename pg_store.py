@@ -456,6 +456,41 @@ class PgStore:
             " group by 1", (ids,))
         return {row["user_id"]: int(row["invited"] or 0) for row in rows or []}
 
+    # ---------- the referral contest: invites inside one window ----------
+    def contest_leaderboard(self, start, end):
+        """Every inviter with at least one invite inside [start, end), best first.
+
+        An invite counts once the invited member has done their first task, which
+        is the rule the bot and the site already use for the referral reward (and
+        what the announcement promises). The place comes from the number of
+        invites, then from who got there first, so two members on the same number
+        never swap places between two reads of the same screen. Test accounts are
+        left out before ranking, so the places have no gaps."""
+        return self._all(
+            "with c as ("
+            "  select r.inviter_id as uid, count(*)::int as invites,"
+            "         max(coalesce(r.rewarded_at, r.created_at)) as last_at"
+            "    from public.referrals r"
+            "    join public.profiles p on p.id = r.inviter_id"
+            "   where r.created_at >= %s and r.created_at < %s"
+            "     and r.rewarded_at is not null"
+            "     and not coalesce(p.is_test, false)"
+            "   group by 1),"
+            " ranked as ("
+            "  select uid, invites, last_at,"
+            "         row_number() over (order by invites desc, last_at asc, uid asc) as place"
+            "    from c)"
+            " select p.id::text as user_id, p.member_code, p.display_name,"
+            "        k.invites, k.place"
+            "   from ranked k join public.profiles p on p.id = k.uid"
+            "  order by k.place", (start, end))
+
+    def contest_prize_paid(self, user_id, reason):
+        """True when this member already has a ledger row for this contest."""
+        return bool(self._one(
+            "select 1 from public.points_ledger where user_id = %s and reason = %s limit 1",
+            (user_id, reason)))
+
     def members_total(self):
         row = self._one("select count(*) as n from public.profiles", None)
         return int((row or {}).get("n") or 0)

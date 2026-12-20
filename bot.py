@@ -20,7 +20,8 @@ import requests
 from urllib.parse import quote
 
 from store import Store, StoreError
-from i18n import tr, set_lang, current_lang, localise, Labels, LANG_LABEL, LANGS, DEFAULT_LANG
+from i18n import (tr, set_lang, current_lang, localise, ru_form, Labels, LANG_LABEL,
+                  LANGS, DEFAULT_LANG)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("ehalaty-bot")
@@ -598,6 +599,7 @@ def maybe_task_notice(chat_id, profile):
 def main_menu():
     return [
         [{"text": tr("⭐ TOP"), "callback_data": "top"}],
+        [{"text": tr("🏆 ترتيب المسابقة"), "callback_data": "contest"}],
         [{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"},
          {"text": tr("👥 جروبات"), "callback_data": "list:group:0"},
          {"text": tr("🤖 بوتات"), "callback_data": "list:bot:0"}],
@@ -4458,6 +4460,13 @@ def on_callback(cb):
         answer_cb(cb_id)
         show_top(chat_id, message_id, tg_user)
         return
+    if data == "contest":
+        answer_cb(cb_id)
+        show_contest(chat_id, message_id, tg_user)
+        return
+    if head == "contest":
+        contest_action(cb, parts, chat_id, message_id, tg_user)
+        return
     if head == "top":
         sub = parts[1] if len(parts) > 1 else ""
         if sub == "admin":
@@ -4796,6 +4805,326 @@ CONFLICT_EXIT_AFTER = 20
 def conflict_exit(conflicts):
     """True when this poller has lost the Telegram poll for long enough to give up."""
     return conflicts >= CONFLICT_EXIT_AFTER
+
+
+# ------------------------------------------------------------ referral contest
+# Ten days of referrals: the three top inviters get a big prize and every other
+# ranked member gets a small one. Only invites made inside the window count, and
+# the window is two constants here so a change is one edit. Nothing is paid until
+# the window has ended and the admin presses the button.
+CONTEST_START = datetime.datetime(2026, 12, 21, 0, 0, tzinfo=CAIRO)
+CONTEST_END = datetime.datetime(2026, 12, 30, 23, 59, 59, tzinfo=CAIRO)
+CONTEST_TOP = 10                        # rows the member screen shows
+CONTEST_PRIZES = {1: 25000, 2: 15000, 3: 10000}
+CONTEST_REST_PRIZE = 1000               # every other place in the ranking
+CONTEST_DAYS = (CONTEST_END.date() - CONTEST_START.date()).days + 1
+
+
+def contest_key():
+    """One name per contest: the ledger reason and the payout marker use it."""
+    return "%s_%s" % (CONTEST_START.date().isoformat(), CONTEST_END.date().isoformat())
+
+
+def contest_reason():
+    """The ledger reason. It carries the window, so a member paid in this contest
+    is never skipped in a later one."""
+    return "جوايز مسابقة الإحالات %s - %s" % (CONTEST_START.strftime("%d/%m"),
+                                             CONTEST_END.strftime("%d/%m"))
+
+
+def contest_state(now=None):
+    """before | running | ended."""
+    now = now or local_now()
+    if now < CONTEST_START:
+        return "before"
+    if now > CONTEST_END:
+        return "ended"
+    return "running"
+
+
+def contest_days_left(now=None):
+    """Days still to go, counting a part of a day as a whole day."""
+    left = (CONTEST_END - (now or local_now())).total_seconds() / 86400.0
+    if left <= 0:
+        return 0
+    whole = int(left)
+    return whole if whole == left else whole + 1
+
+
+def contest_rows():
+    """The ranking inside the window, best first, or None when it cannot be read."""
+    try:
+        return store.contest_leaderboard(CONTEST_START, CONTEST_END) or []
+    except Exception as exc:
+        log.warning("contest leaderboard failed: %s", exc)
+        return None
+
+
+_AR_UNITS = {
+    "member": ("عضو", "عضوان", "أعضاء", "عضو"),
+    "day": ("يوم", "يومان", "أيام", "يوم"),
+    "invite": ("دعوة", "دعوتان", "دعوات", "دعوة"),
+}
+_EN_UNITS = {"member": ("member", "members"), "day": ("day", "days"),
+             "invite": ("invite", "invites")}
+_RU_UNITS = {"member": ("участник", "участника", "участников"),
+             "day": ("день", "дня", "дней"),
+             "invite": ("приглашение", "приглашения", "приглашений")}
+
+
+def count_word(unit, count, lang=None):
+    """«3 أعضاء» / «3 members» / «3 участника»: the word that agrees with the number."""
+    lang = lang or current_lang()
+    number = abs(int(count))
+    if lang == "ru":
+        return ru_form(number, _RU_UNITS[unit])
+    if lang == "en":
+        one, many = _EN_UNITS[unit]
+        return one if number == 1 else many
+    one, two, few, many = _AR_UNITS[unit]
+    if number == 1:
+        return one
+    if number == 2:
+        return two
+    if 3 <= number <= 10:
+        return few
+    return many
+
+
+def contest_window_line():
+    return tr("📅 من %s لـ %s · %s %s") % (CONTEST_START.strftime("%d/%m"),
+                                            CONTEST_END.strftime("%d/%m"),
+                                            _num(CONTEST_DAYS), count_word("day", CONTEST_DAYS))
+
+
+def contest_who(row):
+    """«1042 · محمد» — the member number is what people can say out loud."""
+    return "%s · %s" % (code_text(row.get("member_code")),
+                        html.escape((row.get("display_name") or tr("عضو"))[:22]))
+
+
+def contest_row_line(row, amount=None):
+    if amount is None:
+        return tr("%s. %s · %s %s") % (_num(row.get("place")), contest_who(row),
+                                      _num(row.get("invites")),
+                                      count_word("invite", row.get("invites") or 0))
+    return tr("%s. %s · %s %s · <b>%s</b> نقطة") % (
+        _num(row.get("place")), contest_who(row), _num(row.get("invites")),
+        count_word("invite", row.get("invites") or 0), _num(amount))
+
+
+def contest_prize_for(place):
+    try:
+        return CONTEST_PRIZES.get(int(place), CONTEST_REST_PRIZE)
+    except (TypeError, ValueError):
+        return CONTEST_REST_PRIZE
+
+
+def contest_paid_marker():
+    """The payout record, or None when the prizes have not been paid yet."""
+    try:
+        return store.kv_get("contest_payout:" + contest_key())
+    except Exception as exc:
+        log.warning("contest payout marker unreadable: %s", exc)
+        return None
+
+
+def contest_text(profile, rows, now=None):
+    """What a member sees: the window, the top ten and their own place."""
+    state = contest_state(now)
+    lines = [tr("🏆 <b>مسابقة الإحالات</b>"), contest_window_line()]
+    if state == "before":
+        lines.append(tr("⏳ المسابقة بتبدأ %s") % CONTEST_START.strftime("%d/%m"))
+    elif state == "ended":
+        lines.append(tr("🏁 المسابقة خلصت %s") % CONTEST_END.strftime("%d/%m"))
+    else:
+        left = contest_days_left(now)
+        lines.append(tr("⏳ باقي %s %s") % (_num(left), count_word("day", left)))
+    if rows is None:
+        lines += ["", tr("مش قادر أجيب الترتيب دلوقتي. جرّب تاني بعد شوية.")]
+        return "\n".join(lines)
+    if not rows:
+        if state != "before":
+            lines += ["", tr("لسه محدش عمل دعوات في المسابقة. كن أول واحد: ابعت لينك الإحالة بتاعك.")]
+        return "\n".join(lines)
+    lines += ["", tr("🏆 <b>أعلى %s في الترتيب</b>") % _num(CONTEST_TOP)]
+    lines += [contest_row_line(row) for row in rows[:CONTEST_TOP]]
+    mine = next((row for row in rows if str(row.get("user_id")) == str((profile or {}).get("id"))), None)
+    if mine:
+        lines += ["", tr("👤 مركزك: #%s · %s %s") % (
+            _num(mine.get("place")), _num(mine.get("invites")),
+            count_word("invite", mine.get("invites") or 0))]
+    else:
+        lines += ["", tr("👤 انت لسه من غير دعوات في المسابقة.")]
+    lines += ["", tr("✅ الدعوة بتتحسب بعد أول مهمة للعضو اللي دعتّه."),
+              tr("🥇🥈🥉 المراكز التلاتة الأولى ليهم جوائز كبيرة، والباقي من اللي في الترتيب ليه مكافأة."),
+              tr("ℹ️ الجوايز نقاط جوه البوت، مش كاش.")]
+    return "\n".join(lines)
+
+
+def show_contest(chat_id, message_id, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    rows = contest_rows()
+    kb = [[{"text": tr("🔗 لينك الإحالة"), "callback_data": "invite"}]]
+    if is_bot_admin(tg_user):
+        kb.append([{"text": tr("⚙️ إدارة المسابقة"), "callback_data": "contest:admin"}])
+    kb.append(back_row())
+    text = contest_text(profile, rows)
+    if message_id:
+        edit(chat_id, message_id, text, kb)
+    else:
+        send(chat_id, text, kb)
+
+
+def contest_admin_text(rows, now=None):
+    """The admin's view: the same ranking with the amount every place is worth."""
+    state = contest_state(now)
+    lines = [tr("⚙️ <b>إدارة المسابقة</b>"), contest_window_line()]
+    if state == "before":
+        lines.append(tr("⏳ المسابقة لسه ما بدأتش — بتبدأ %s") % CONTEST_START.strftime("%d/%m"))
+    elif state == "running":
+        left = contest_days_left(now)
+        lines.append(tr("⏳ المسابقة شغالة — باقي %s %s") % (_num(left), count_word("day", left)))
+    else:
+        lines.append(tr("🏁 المسابقة خلصت %s") % CONTEST_END.strftime("%d/%m"))
+    if rows is None:
+        lines += ["", tr("مش قادر أجيب الترتيب دلوقتي. جرّب تاني بعد شوية.")]
+        return "\n".join(lines)
+    if not rows:
+        lines += ["", tr("مفيش حد في الترتيب، فمفيش جوايز تتصرف.")]
+        return "\n".join(lines)
+    lines += ["", tr("📊 <b>الترتيب</b>")]
+    lines += [contest_row_line(row, contest_prize_for(row.get("place"))) for row in rows[:CONTEST_TOP]]
+    rest = [row for row in rows if int(row.get("place") or 0) > CONTEST_TOP]
+    if rest:
+        lines.append(tr("🎁 باقي المراكز: %s %s × %s = <b>%s</b> نقطة") % (
+            _num(len(rest)), count_word("member", len(rest)), _num(CONTEST_REST_PRIZE),
+            _num(len(rest) * CONTEST_REST_PRIZE)))
+    total = sum(contest_prize_for(row.get("place")) for row in rows)
+    lines += ["", tr("💰 الإجمالي: <b>%s</b> نقطة لـ <b>%s</b> %s") % (
+        _num(total), _num(len(rows)), count_word("member", len(rows)))]
+    marker = contest_paid_marker()
+    if marker:
+        lines += ["", tr("✅ الجوايز اتصرفت في %s.") % (marker.get("at") or "")]
+    return "\n".join(lines)
+
+
+def contest_admin_keyboard(rows, now=None):
+    kb = []
+    if rows and contest_state(now) == "ended" and not contest_paid_marker():
+        kb.append([{"text": tr("🎁 صرف الجوايز"), "callback_data": "contest:payask"}])
+    kb.append([{"text": tr("🔙 رجوع"), "callback_data": "contest"}])
+    return kb
+
+
+def show_contest_admin(chat_id, message_id, tg_user):
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للأدمن بس."))
+        return
+    rows = contest_rows()
+    text = contest_admin_text(rows)
+    kb = contest_admin_keyboard(rows)
+    if message_id:
+        edit(chat_id, message_id, text, kb)
+    else:
+        send(chat_id, text, kb)
+
+
+def ask_pay_contest(chat_id, message_id, tg_user):
+    """The last step before points move: the count and the total, then a button."""
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للأدمن بس."))
+        return
+    rows = contest_rows() or []
+    if contest_state() != "ended":
+        edit(chat_id, message_id,
+             tr("المسابقة لسه شغالة. الجوايز بتتصرف بعد %s.") % CONTEST_END.strftime("%d/%m"),
+             contest_admin_keyboard(rows))
+        return
+    if not rows or contest_paid_marker():
+        edit(chat_id, message_id, contest_admin_text(rows), contest_admin_keyboard(rows))
+        return
+    total = sum(contest_prize_for(row.get("place")) for row in rows)
+    text = "\n\n".join([
+        tr("⚠️ <b>تأكيد صرف الجوايز</b>"),
+        tr("هتصرف <b>%s</b> نقطة لـ <b>%s</b> %s، وكل صرف بيتسجل في الليدجر.")
+        % (_num(total), _num(len(rows)), count_word("member", len(rows))),
+        tr("مش هينفع ترجع بعد كده."),
+    ])
+    edit(chat_id, message_id, text,
+         [[{"text": tr("✅ أيوه، اصرف"), "callback_data": "contest:payok"}],
+          [{"text": tr("إلغاء"), "callback_data": "contest:admin"}]])
+
+
+def pay_contest(chat_id, message_id, tg_user):
+    """Move the prizes once. A second run skips whoever already has the ledger row."""
+    if not is_bot_admin(tg_user):
+        send(chat_id, tr("الأمر ده للأدمن بس."))
+        return
+    rows = contest_rows() or []
+    if contest_state() != "ended" or not rows:
+        edit(chat_id, message_id, contest_admin_text(rows), contest_admin_keyboard(rows))
+        return
+    if contest_paid_marker():
+        edit(chat_id, message_id, contest_admin_text(rows), contest_admin_keyboard(rows))
+        return
+    reason = contest_reason()
+    paid = failed = 0
+    points = 0
+    for row in rows:
+        user_id = row.get("user_id")
+        amount = contest_prize_for(row.get("place"))
+        if not user_id or amount <= 0:
+            continue
+        try:
+            if store.contest_prize_paid(user_id, reason):
+                continue
+            store.add_points(user_id, amount, reason, "grant")
+        except Exception as exc:
+            log.warning("contest prize failed for %s: %s", user_id, exc)
+            failed += 1
+            continue
+        paid += 1
+        points += amount
+    at = local_now().strftime("%d/%m %H:%M")
+    try:
+        store.kv_set("contest_payout:" + contest_key(),
+                     {"paid": paid, "points": points, "failed": failed, "at": at})
+    except Exception as exc:
+        log.warning("contest payout marker write failed: %s", exc)
+    log.info("contest payout: %s paid, %s points, %s failed", paid, points, failed)
+    for row in rows[:3]:
+        if not row.get("user_id"):
+            continue
+        notify(row["user_id"],
+               tr("🎉 مبروك! انت من أعلى 3 في مسابقة الإحالات.") + "\n" +
+               tr("المركز %s: +%s نقطة اتضافت لرصيدك.") % (_num(row.get("place")),
+                                                          _num(contest_prize_for(row.get("place")))))
+    text = tr("✅ اتصرف <b>%s</b> نقطة لـ <b>%s</b> %s. اللي فشل: %s.") % (
+        _num(points), _num(paid), count_word("member", paid), _num(failed))
+    after = contest_rows()
+    edit(chat_id, message_id, text + "\n\n" + contest_admin_text(after),
+         contest_admin_keyboard(after))
+
+
+def contest_action(cb, parts, chat_id, message_id, tg_user):
+    sub = parts[1] if len(parts) > 1 else ""
+    if sub == "admin":
+        answer_cb(cb.get("id"))
+        show_contest_admin(chat_id, message_id, tg_user)
+        return
+    if sub == "payask":
+        answer_cb(cb.get("id"))
+        ask_pay_contest(chat_id, message_id, tg_user)
+        return
+    if sub == "payok":
+        answer_cb(cb.get("id"))
+        pay_contest(chat_id, message_id, tg_user)
+        return
+    answer_cb(cb.get("id"))
+    show_contest(chat_id, message_id, tg_user)
 
 
 def main():

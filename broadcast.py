@@ -25,8 +25,11 @@ RATE = float(os.environ.get("BROADCAST_RATE", "15"))
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 API = "https://api.telegram.org/bot%s/sendMessage" % TOKEN
 
-# Approved by the owner on 2026-12-18, verbatim (Arabic), EN/RU translated.
-TEXT = {
+# Every campaign keeps its own approved text, so a new notice never overwrites
+# the words the owner already approved for an older one. Pick with
+# BROADCAST_CAMPAIGN; an unknown name falls back to the crypto notice.
+TEXTS = {}
+TEXTS["crypto-prices-2026-12-18"] = {
     "ar": ("💵 <b>جديد في البوت</b>\n\n"
            "بقى فيه قسم «سعر عملات» فيه سعر الدولار و BTC و TON و ETH بالجنيه المصري، "
            "وبيتحدث لوحده كل 10 دقايق.\n\n"
@@ -40,6 +43,34 @@ TEXT = {
            "и он обновляется сам каждые 10 минут.\n\n"
            "Он в главном меню → Курсы"),
 }
+
+# The referral contest, 21–30 December 2026. Approved by the owner on
+# 2026-12-20 with no point numbers in it, and that is why none appear here.
+TEXTS["contest-2026-12-21"] = {
+    "ar": ("🏆 مسابقة الإحالات — 10 أيام\n\n"
+           "📅 من 21 لـ 30 ديسمبر\n"
+           "🎯 اعمل دعوات في بوت إحالاتي، وكل صاحب دعوة بيعمل مهامه بيتحسب لك.\n"
+           "🥇🥈🥉 المراكز التلاتة الأولى ليهم جوائز كبيرة.\n"
+           "🎁 والباقي من اللي في الترتيب ليه مكافأة.\n"
+           "📊 الترتيب النهائي بيتحسب آخر يوم المسابقة.\n"
+           "ℹ️ الجوايز نقاط جوه البوت، مش كاش."),
+    "en": ("🏆 Referral contest — 10 days\n\n"
+           "📅 21 to 30 December\n"
+           "🎯 Invite people to the Ehalaty bot. Every invite who does their tasks counts for you.\n"
+           "🥇🥈🥉 The top three places get big prizes.\n"
+           "🎁 Everyone else on the leaderboard gets a reward.\n"
+           "📊 The final leaderboard is counted on the last day of the contest.\n"
+           "ℹ️ Prizes are points inside the bot, not cash."),
+    "ru": ("🏆 Конкурс приглашений — 10 дней\n\n"
+           "📅 с 21 по 30 декабря\n"
+           "🎯 Приглашай людей в бота Ehalaty. Каждое приглашение, которое выполнит задания, идёт тебе в зачёт.\n"
+           "🥇🥈🥉 Первые три места получают крупные призы.\n"
+           "🎁 Все остальные в таблице получают награду.\n"
+           "📊 Итоговая таблица считается в последний день конкурса.\n"
+           "ℹ️ Призы — это баллы внутри бота, не деньги."),
+}
+
+TEXT = TEXTS.get(CAMPAIGN) or TEXTS["crypto-prices-2026-12-18"]
 
 
 def recipients(store):

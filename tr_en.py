@@ -737,4 +737,72 @@ EN = {
         "This order has already been decided.",
     "الطلب مش موجود.":
         "That order does not exist.",
+    "المركز %s: +%s نقطة اتضافت لرصيدك.":
+        "Place %s: +%s points added to your balance.",
+    "المسابقة لسه شغالة. الجوايز بتتصرف بعد %s.":
+        "The contest is still running. Prizes are paid after %s.",
+    "لسه محدش عمل دعوات في المسابقة. كن أول واحد: ابعت لينك الإحالة بتاعك.":
+        "Nobody has any invites in the contest yet. Be the first: send your referral link.",
+    "مش قادر أجيب الترتيب دلوقتي. جرّب تاني بعد شوية.":
+        "I cannot read the leaderboard right now. Try again in a bit.",
+    "مش هينفع ترجع بعد كده.":
+        "This cannot be undone.",
+    "مفيش حد في الترتيب، فمفيش جوايز تتصرف.":
+        "Nobody is on the leaderboard, so there are no prizes to pay.",
+    "ℹ️ الجوايز نقاط جوه البوت، مش كاش.":
+        "ℹ️ Prizes are points inside the bot, not cash.",
+    "⏳ المسابقة بتبدأ %s":
+        "⏳ The contest starts %s",
+    "⏳ المسابقة لسه ما بدأتش — بتبدأ %s":
+        "⏳ The contest has not started — it starts %s",
+    "⚙️ <b>إدارة المسابقة</b>":
+        "⚙️ <b>Contest admin</b>",
+    "⚙️ إدارة المسابقة":
+        "⚙️ Contest admin",
+    "⚠️ <b>تأكيد صرف الجوايز</b>":
+        "⚠️ <b>Confirm the prize payout</b>",
+    "✅ أيوه، اصرف":
+        "✅ Yes, pay",
+    "✅ الجوايز اتصرفت في %s.":
+        "✅ The prizes were paid on %s.",
+    "🎁 صرف الجوايز":
+        "🎁 Pay the prizes",
+    "🎉 مبروك! انت من أعلى 3 في مسابقة الإحالات.":
+        "🎉 Congratulations! You are in the top 3 of the referral contest.",
+    "🏁 المسابقة خلصت %s":
+        "🏁 The contest ended %s",
+    "🏆 <b>أعلى %s في الترتيب</b>":
+        "🏆 <b>Top %s on the leaderboard</b>",
+    "🏆 <b>مسابقة الإحالات</b>":
+        "🏆 <b>Referral contest</b>",
+    "🏆 ترتيب المسابقة":
+        "🏆 Contest leaderboard",
+    "👤 انت لسه من غير دعوات في المسابقة.":
+        "👤 You have no invites in the contest yet.",
+    "📊 <b>الترتيب</b>":
+        "📊 <b>Leaderboard</b>",
+    "🥇🥈🥉 المراكز التلاتة الأولى ليهم جوائز كبيرة، والباقي من اللي في الترتيب ليه مكافأة.":
+        "🥇🥈🥉 The top three places get big prizes, and everyone else on the leaderboard gets a reward.",
+    "📅 من %s لـ %s · %s %s":
+        "📅 %s to %s · %s %s",
+    "⏳ باقي %s %s":
+        "⏳ %s %s left",
+    "⏳ المسابقة شغالة — باقي %s %s":
+        "⏳ The contest is running — %s %s left",
+    "%s. %s · %s %s":
+        "%s. %s · %s %s",
+    "%s. %s · %s %s · <b>%s</b> نقطة":
+        "%s. %s · %s %s · <b>%s</b> points",
+    "👤 مركزك: #%s · %s %s":
+        "👤 Your place: #%s · %s %s",
+    "🎁 باقي المراكز: %s %s × %s = <b>%s</b> نقطة":
+        "🎁 The other places: %s %s × %s = <b>%s</b> points",
+    "💰 الإجمالي: <b>%s</b> نقطة لـ <b>%s</b> %s":
+        "💰 Total: <b>%s</b> points for <b>%s</b> %s",
+    "هتصرف <b>%s</b> نقطة لـ <b>%s</b> %s، وكل صرف بيتسجل في الليدجر.":
+        "You are about to pay <b>%s</b> points to <b>%s</b> %s, and every payment is written to the ledger.",
+    "✅ اتصرف <b>%s</b> نقطة لـ <b>%s</b> %s. اللي فشل: %s.":
+        "✅ Paid <b>%s</b> points to <b>%s</b> %s. Failed: %s.",
+    "✅ الدعوة بتتحسب بعد أول مهمة للعضو اللي دعتّه.":
+        "✅ An invite counts once the member you invited has done their first task.",
 }

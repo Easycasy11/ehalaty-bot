@@ -36,6 +36,10 @@ REMINDERS = []
 AWARDED = {}
 GROUPS = {}
 PEOPLE = {"u1": 555001, "u2": 555002, "u3": 555003}
+CONTEST_ROWS = []
+CONTEST_WINDOW = {}
+PRIZE_PAID = set()
+ADDED = []
 TOP_ROWS = [
     {"id": 1, "title": "Easy Cash", "handle": "@Easycash26", "link": "https://t.me/Easycash26",
      "description": "قناة إحالاتي الرسمية", "sort_order": 10, "hidden": False},
@@ -197,6 +201,9 @@ class FakeStore:
 
     def add_points(self, user_id, amount, reason, kind="grant"):
         BALANCE[user_id] = BALANCE.get(user_id, 100) + int(amount)
+        ADDED.append({"user_id": user_id, "amount": int(amount), "reason": reason, "kind": kind})
+        if "جوايز" in (reason or ""):
+            PRIZE_PAID.add(user_id)
         return {"points": BALANCE[user_id]}
 
     # members whose Telegram blocked the bot
@@ -299,6 +306,15 @@ class FakeStore:
             return False
         AWARDED[key] = {"user_id": user_id, "amount": amount}
         return True
+
+    # the referral contest
+    def contest_leaderboard(self, start, end):
+        CONTEST_WINDOW["start"] = start
+        CONTEST_WINDOW["end"] = end
+        return [dict(r) for r in CONTEST_ROWS]
+
+    def contest_prize_paid(self, user_id, reason):
+        return user_id in PRIZE_PAID
 
     # TOP partner channels
     def admin_telegram_ids(self):
@@ -1891,6 +1907,118 @@ bot.set_lang("ar")
 check("27d the invite line is translated into English and Russian",
       "Invites" in _english and "\u041f\u0440\u0438\u0433\u043b\u0430\u0448\u0435\u043d\u0438\u044f" in _russian,
       (_english[:80], _russian[:80]))
+
+# ---------------------------------------------------------------- the referral contest
+real_local_now = bot.local_now
+check("28a the main menu carries the contest screen",
+      any(b.get("callback_data") == "contest" for row in bot.main_menu() for b in row), bot.main_menu())
+
+bot.local_now = lambda: datetime.datetime(2026, 12, 24, 12, 0, tzinfo=bot.CAIRO)
+CONTEST_ROWS.clear()
+mark = len(OUT)
+cb("contest", MEMBER)
+body = "\n".join(texts(mark))
+check("28b inside the window with no invites the screen says nobody has any yet",
+      "مسابقة الإحالات" in body and "لسه محدش عمل دعوات" in body, body[:400])
+check("28c the store is asked for the contest window only",
+      CONTEST_WINDOW.get("start") == bot.CONTEST_START
+      and CONTEST_WINDOW.get("end") == bot.CONTEST_END, CONTEST_WINDOW)
+check("28d the screen counts the days left", "باقي 7 أيام" in body, body[:200])
+
+for place in range(1, 13):
+    uid = "u1" if place == 3 else "c%d" % place
+    CONTEST_ROWS.append({"user_id": uid, "member_code": 2000 + place,
+                         "display_name": "عضو %d" % place, "invites": 30 - place, "place": place})
+mark = len(OUT)
+cb("contest", MEMBER)
+body = "\n".join(texts(mark))
+check("28e the screen lists the top ten with their invites",
+      "1. 2001 · عضو 1 · 29 دعوة" in body and "10. 2010 · عضو 10 · 20 دعوة" in body, body[:900])
+check("28f the eleventh place is not on the member screen", "2011" not in body, body[:900])
+check("28g the member sees their own place", "مركزك: #3 · 27 دعوة" in body, body[:900])
+check("28h the prizes are described without numbers", "جوائز كبيرة" in body and "25000" not in body
+      and "25,000" not in body, body[:900])
+check("28i a member does not see the admin button",
+      not any(b.get("callback_data") == "contest:admin" for row in last_keys() for b in row), last_keys())
+mark = len(OUT)
+cb("contest", OWNER)
+check("28j the admin does see it",
+      any(b.get("callback_data") == "contest:admin" for row in last_keys() for b in row), last_keys())
+
+mark = len(OUT)
+cb("contest:admin", OWNER)
+body = "\n".join(texts(mark))
+check("28k the admin screen shows the amount per place",
+      "25,000" in body and "15,000" in body and "10,000" in body, body[:900])
+check("28l and the rest of the ranking with its cost",
+      "باقي المراكز: 2 عضوان × 1,000 = <b>2,000</b> نقطة" in body, body[:900])
+check("28m and the total for everybody", "الإجمالي: <b>59,000</b> نقطة لـ <b>12</b> عضو" in body, body[:900])
+check("28n nothing is paid while the contest is running",
+      not any(b.get("callback_data") == "contest:payask" for row in last_keys() for b in row), last_keys())
+
+mark = len(OUT)
+cb("contest:payask", OWNER)
+body = "\n".join(texts(mark))
+check("28o asking to pay before the end is refused", "المسابقة لسه شغالة" in body, body[:300])
+
+bot.local_now = lambda: datetime.datetime(2026, 12, 31, 10, 0, tzinfo=bot.CAIRO)
+ADDED.clear()
+mark = len(OUT)
+cb("contest:admin", OWNER)
+body = "\n".join(texts(mark))
+check("28p after the end the payout button appears",
+      any(b.get("callback_data") == "contest:payask" for row in last_keys() for b in row), last_keys())
+mark = len(OUT)
+cb("contest:payask", OWNER)
+body = "\n".join(texts(mark))
+check("28q the confirmation says how many members and how many points",
+      "<b>59,000</b>" in body and "<b>12</b>" in body and ADDED == [], (body[:400], ADDED))
+
+mark = len(OUT)
+cb("contest:payok", OWNER)
+body = "\n".join(texts(mark))
+amounts = [row["amount"] for row in ADDED]
+check("28r every place is paid what it is worth",
+      amounts == [25000, 15000, 10000] + [1000] * 9, amounts)
+check("28s the money lands on the right members",
+      [row["user_id"] for row in ADDED][:4] == ["c1", "c2", "u1", "c4"], [r["user_id"] for r in ADDED])
+check("28t every payment carries the contest reason in the ledger",
+      all(row["reason"] == bot.contest_reason() for row in ADDED)
+      and "مسابقة الإحالات" in bot.contest_reason(), ADDED[:1])
+check("28u the total paid is reported back", "اتصرف <b>59,000</b> نقطة لـ <b>12</b> عضو" in body, body[:400])
+check("28v the payout is recorded once", KV.get("contest_payout:" + bot.contest_key(), {}).get("paid") == 12,
+      KV.get("contest_payout:" + bot.contest_key()))
+check("28w the winners hear about it", any(m == "sendMessage" and "مبروك" in t
+                                           for m, t in OUT[mark:]), OUT[mark:][:3])
+
+before = len(ADDED)
+mark = len(OUT)
+cb("contest:payok", OWNER)
+check("28x pressing pay again moves nothing", len(ADDED) == before, ADDED[before:])
+KV.pop("contest_payout:" + bot.contest_key(), None)
+mark = len(OUT)
+cb("contest:payok", OWNER)
+check("28y even without the marker the ledger stops a second payment",
+      len(ADDED) == before, ADDED[before:])
+
+bot.local_now = lambda: datetime.datetime(2026, 12, 20, 12, 0, tzinfo=bot.CAIRO)
+mark = len(OUT)
+cb("contest", MEMBER)
+body = "\n".join(texts(mark))
+check("28z before the start the screen says when it begins",
+      "بتبدأ 21/12" in body and "لسه محدش" not in body, body[:300])
+
+bot.local_now = lambda: datetime.datetime(2026, 12, 24, 12, 0, tzinfo=bot.CAIRO)
+bot.set_lang("en")
+english = bot.contest_text({"id": "u1"}, bot.contest_rows())
+bot.set_lang("ru")
+russian = bot.contest_text({"id": "u1"}, bot.contest_rows())
+bot.set_lang("ar")
+bot.local_now = real_local_now
+check("28aa the contest screen speaks English", "Referral contest" in english
+      and "Your place: #3" in english, english[:400])
+check("28ab and Russian", "Конкурс приглашений" in russian
+      and "Твоё место: #3" in russian, russian[:400])
 
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))

@@ -34,7 +34,7 @@ LIST_KEY = "group_daily_chats"
 REMOVED_KEY = "group_daily_removed"
 INDEX_KEY = "group_rotation_index"
 
-CONTEST_START = date(2026, 12, 21)
+CONTEST_START = date(2026, 12, 20)   # the announcement goes out the evening before too
 CONTEST_END = date(2026, 12, 30)
 
 ADMIN = ("administrator", "creator")

@@ -99,13 +99,17 @@ def me():
 
 
 def look(target):
-    """The chat and the bot's own membership in it, as Telegram sees it now."""
+    """The chat and the bot's own membership in it, as Telegram sees it now.
+
+    The fourth value says the lookup itself failed, so a network hiccup is
+    never mistaken for the bot having been kicked out of a good group.
+    """
     chat = bot.call("getChat", chat_id=target) or {}
     if not chat.get("id"):
-        return chat, {}, "getChat failed"
+        return {}, {}, "getChat failed: %s" % (bot.LAST_ERROR.get("value") or "unknown"), True
     member = bot.call("getChatMember", chat_id=chat["id"], user_id=me().get("id")) or {}
     status = member.get("status") or member.get("description") or "unknown"
-    return chat, member, status
+    return chat, member, status, False
 
 
 def send_post(chat_id, image, caption):
@@ -160,12 +164,13 @@ def audit(targets):
         return 1
     rows = []
     for target in targets:
-        chat, member, status = look(target)
+        chat, member, status, broken = look(target)
         rights = {k: v for k, v in (member or {}).items()
                   if k.startswith("can_") and v}
         row = {"target": target, "chat_id": chat.get("id"), "title": chat.get("title"),
                "type": chat.get("type"), "username": chat.get("username"),
-               "status": status, "admin": status in ADMIN, "rights": rights}
+               "status": status, "admin": status in ADMIN, "lookup_failed": broken,
+               "rights": rights}
         rows.append(row)
         print(json.dumps(row, ensure_ascii=False))
     print("admin in %s of %s" % (sum(1 for r in rows if r["admin"]), len(rows)))
@@ -220,9 +225,13 @@ def main():
     flood = []
 
     for target in targets:
-        chat, member, status = look(target)
-        if not chat.get("id"):
-            drop(store, target, chat, status, "getChat failed")
+        chat, member, status, broken = look(target)
+        if broken:
+            lowered = status.lower()
+            if any(word in lowered for word in ("chat not found", "not a member", "kicked")):
+                drop(store, target, chat, status, status)
+            else:
+                print("SKIP %s: could not look it up right now (%s)" % (target, status))
             skipped.append(target)
             continue
         if status not in ADMIN:

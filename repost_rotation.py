@@ -15,6 +15,9 @@ be posted as id@YYYY-MM-DD, and from the next day it is skipped.
     repost_last_post_at     when the last repost went out (bot_kv)
     repost_dead_ids         ids copyMessage refused, so they are not retried
     repost_last_result      what the last run posted, for a quick look
+    repost_history          the last 20 posts this rotation made (entry id, new
+                            message id, time), so a post seen in the channel can
+                            be traced back to the rotation or ruled out
 
 The half hour is claimed on repost_last_post_at with one conditional upsert, so
 the poller (worker.py, once a minute) and the GitHub workflow (every 30 minutes,
@@ -42,6 +45,8 @@ INDEX_KEY = "repost_rotation_index"
 LAST_KEY = "repost_last_post_at"
 DEAD_KEY = "repost_dead_ids"
 RESULT_KEY = "repost_last_result"
+HISTORY_KEY = "repost_history"
+HISTORY_KEPT = 20
 
 
 def claim_slot(store, minutes=INTERVAL_MINUTES):
@@ -149,8 +154,13 @@ def sweep(store=None, now=None):
         print("repost: posted message_id=%s in id=%s @%s" % (new_id, landed.get("id"), landed.get("username")))
         print("repost: %s" % url)
         store.kv_set(INDEX_KEY, (position + 1) % len(rotation))
-        store.kv_set(RESULT_KEY, {"from": mid, "message_id": new_id,
-                                  "at": datetime.now(timezone.utc).isoformat(), "url": url})
+        stamp = datetime.now(timezone.utc).isoformat()
+        store.kv_set(RESULT_KEY, {"from": mid, "message_id": new_id, "at": stamp, "url": url})
+        history = store.kv_get(HISTORY_KEY)
+        if not isinstance(history, list):
+            history = []
+        history.append({"from": mid, "message_id": new_id, "at": stamp})
+        store.kv_set(HISTORY_KEY, history[-HISTORY_KEPT:])
         return new_id
 
     print("repost: nothing could be posted, every entry is skipped, expired or refused")
@@ -192,6 +202,8 @@ def main():
         print("last post:", store.kv_get(LAST_KEY))
         print("dead ids:", store.kv_get(DEAD_KEY) or [])
         print("last result:", store.kv_get(RESULT_KEY) or {})
+        for row in (store.kv_get(HISTORY_KEY) or []):
+            print("  posted %(message_id)s from %(from)s at %(at)s" % row)
         return 0
 
     sweep(store)

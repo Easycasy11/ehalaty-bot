@@ -1,0 +1,48 @@
+name: repost-rotation
+
+# One post every 30 minutes: the next post of the channel's own rotation, copied
+# into @Easycash26 with copyMessage so the text and the media go out exactly as
+# they were published. The rotation list, the index and the half-hour slot marker
+# live in bot_kv, not in this file, so the rotation is changed without a commit:
+#
+#   dispatch with set_list = "4104,4105@2026-12-30,4107,4117"
+#
+# GitHub's scheduler is best effort: a run can be late or skipped. The slot claim
+# in the database is what keeps a late run from posting twice, and the index in
+# bot_kv is what keeps the rotation in order.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      set_list:
+        description: "Save the rotation (comma separated message ids, id@YYYY-MM-DD for a last day) and stop without posting"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  repost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: repost
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          REPOST_LIST: ${{ github.event.inputs.set_list }}
+        run: |
+          if [ -n "$REPOST_LIST" ]; then
+            python repost_rotation.py --set-list "$REPOST_LIST"
+            exit $?
+          fi
+          python repost_rotation.py

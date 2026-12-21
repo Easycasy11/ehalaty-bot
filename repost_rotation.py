@@ -45,16 +45,25 @@ RESULT_KEY = "repost_last_result"
 
 
 def claim_slot(store, minutes=INTERVAL_MINUTES):
-    """Take the next half hour atomically: exactly one caller gets a row back."""
+    """Take the next half hour atomically: exactly one caller gets True back.
+
+    The insert and the guarded update sit inside a CTE that an outer select always
+    reads, so the statement always answers with one row. A bare
+    "insert ... on conflict ... where ... returning" answers with no result set at
+    all when the window has not passed, and psycopg2 turns that into
+    "no results to fetch" instead of a quiet False."""
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(minutes=minutes)).isoformat()
     row = store._one(
-        "insert into public.bot_kv (key, value, updated_at)"
+        "with claimed as ("
+        " insert into public.bot_kv (key, value, updated_at)"
         " values (%s, to_jsonb(%s::text), now())"
         " on conflict (key) do update set value = excluded.value, updated_at = now()"
-        " where (public.bot_kv.value #>> '{}')::timestamptz < %s::timestamptz",
+        " where (public.bot_kv.value #>> '{}')::timestamptz < %s::timestamptz"
+        " returning value)"
+        " select exists(select 1 from claimed) as claimed",
         (LAST_KEY, now.isoformat(), cutoff))
-    return bool(row)
+    return bool(row and row.get("claimed"))
 
 
 def release_slot(store):

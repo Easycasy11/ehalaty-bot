@@ -22,10 +22,19 @@ claimed with a single conditional upsert, so two runs in the same slot can
 never both post. A post the API refuses (deleted, or no longer copyable) is
 skipped and logged, and the next one is tried in the same run.
 
+A missed slot is dropped, never caught up: before anything is claimed, the
+channel's own last post time is read (its public preview page, and the time the
+last run posted). If a post went out less than 25 minutes ago this run posts
+nothing and the slot is logged as cancelled, so a late run and the next one
+cannot land two posts on top of each other.
+
 Run by .github/workflows/repost-rotation.yml (cron every 30 minutes).
 """
+import re
 import sys
 from datetime import datetime, timezone
+
+import requests
 
 import bot
 
@@ -37,6 +46,8 @@ INDEX_KEY = "repost_rotation_index"
 SLOT_KEY = "repost_last_slot"
 DEAD_KEY = "repost_dead_ids"
 LAST_KEY = "repost_last_result"
+GAP_KEY = "repost_last_post_at"
+MIN_GAP_MINUTES = 25
 
 
 def claim(store, key, value):
@@ -53,6 +64,25 @@ def claim(store, key, value):
 def release(store, key):
     store._exec("update public.bot_kv set value = to_jsonb(''::text), updated_at = now()"
                 " where key = %s", (key,))
+
+
+def last_channel_post_at():
+    """When the channel last got a post, from its public preview page.
+
+    This counts every post in the channel, including ones written by hand, so a
+    run never stacks a repost on top of something that just went out."""
+    try:
+        response = requests.get("https://t.me/s/" + CHANNEL.lstrip("@"), timeout=30,
+                                headers={"User-Agent": "Mozilla/5.0"})
+        stamps = re.findall(r'datetime="([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+\+[0-9:]+)"',
+                            response.text)
+        if not stamps:
+            print("could not find a post time on the channel page")
+            return None
+        return max(datetime.fromisoformat(stamp) for stamp in stamps)
+    except (requests.RequestException, ValueError) as exc:
+        print("could not read the channel page for its last post time: %s" % exc)
+        return None
 
 
 def parse_entry(raw):
@@ -121,6 +151,25 @@ def main():
         return 0
 
     now = datetime.now(timezone.utc)
+
+    # A slot that was missed stays missed: nothing here catches up. The newest of
+    # the channel's own last post and the last post this rotation made decides.
+    last = last_channel_post_at()
+    stored = store.kv_get(GAP_KEY)
+    if isinstance(stored, str) and stored:
+        try:
+            stored_at = datetime.fromisoformat(stored)
+        except ValueError:
+            stored_at = None
+        if stored_at and (last is None or stored_at > last):
+            last = stored_at
+    if last is not None:
+        gap = (now - last).total_seconds() / 60.0
+        if gap < MIN_GAP_MINUTES:
+            print("slot cancelled: the channel's last post was %.0f minutes ago, under the %s-minute"
+                  " gap, so this slot is dropped instead of caught up" % (gap, MIN_GAP_MINUTES))
+            return 0
+
     slot = "%s-%s" % (now.strftime("%Y-%m-%dT%H"), "00" if now.minute < 30 else "30")
     if not claim(store, SLOT_KEY, slot):
         print("already posted in slot %s, nothing to do" % slot)
@@ -162,6 +211,7 @@ def main():
         print("  posted message_id=%s in id=%s @%s" % (new_id, landed.get("id"), landed.get("username")))
         print("  https://t.me/Easycash26/%s" % new_id)
         store.kv_set(INDEX_KEY, (position + 1) % len(rotation))
+        store.kv_set(GAP_KEY, now.isoformat())
         store.kv_set(LAST_KEY, {"from": mid, "message_id": new_id, "slot": slot,
                                 "url": "https://t.me/Easycash26/%s" % new_id})
         print("next index: %s" % ((position + 1) % len(rotation)))

@@ -79,6 +79,7 @@ def lock_watchdog():
 SWEEP_EVERY_MINUTES = 30
 REMINDER_EVERY_SECONDS = 30
 GROWTH_EVERY_SECONDS = 60
+REPOST_EVERY_SECONDS = 60
 
 
 def reminders_forever():
@@ -109,6 +110,23 @@ def growth_forever():
         except Exception:
             log.exception("nudge sweep crashed")
         time.sleep(GROWTH_EVERY_SECONDS)
+
+
+def repost_forever():
+    """The channel repost rotation: one post every half hour, checked each minute.
+
+    The half hour is claimed in the database, so the GitHub workflow that runs
+    every 30 minutes as a fallback can never post a second time in the same
+    window."""
+    import repost_rotation
+    while True:
+        try:
+            message_id = repost_rotation.sweep()
+            if message_id:
+                log.info("repost landed: message_id=%s", message_id)
+        except Exception:
+            log.exception("repost sweep crashed")
+        time.sleep(REPOST_EVERY_SECONDS)
 
 
 def sweep_forever():
@@ -159,6 +177,7 @@ def main():
     threading.Thread(target=sweep_forever, daemon=True).start()
     threading.Thread(target=reminders_forever, daemon=True).start()
     threading.Thread(target=growth_forever, daemon=True).start()
+    threading.Thread(target=repost_forever, daemon=True).start()
     bot.main()
 
 

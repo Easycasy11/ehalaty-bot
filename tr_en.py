@@ -805,4 +805,6 @@ EN = {
         "✅ Paid <b>%s</b> points to <b>%s</b> %s. Failed: %s.",
     "✅ الدعوة بتتحسب بعد أول مهمة للعضو اللي دعتّه.":
         "✅ An invite counts once the member you invited has done their first task.",
+    "🕛 الدعوة بتتحسب لو الموافقة على أول مهمة جت قبل %s 11:59 م بتوقيت القاهرة.":
+        "🕛 An invite counts only if that first task was approved before %s, 11:59 PM Cairo time.",
 }

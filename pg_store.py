@@ -465,10 +465,16 @@ class PgStore:
 
         An invite counts once the invited member has done their first task, which
         is the rule the bot and the site already use for the referral reward (and
-        what the announcement promises). The place comes from the number of
-        invites, then from who got there first, so two members on the same number
-        never swap places between two reads of the same screen. Test accounts are
-        left out before ranking, so the places have no gaps."""
+        what the announcement promises). Both ends of that rule have to fall
+        inside the window: the signup (created_at) and the approval on the first
+        task (rewarded_at). Without the second bound an invite made inside the
+        window whose task is approved after it would still move the ranking, so
+        the standings would keep changing after the announced last day. The
+        window is half-open, so an approval stamped at `end` is already too late.
+        The place comes from the number of invites, then from who got there
+        first, so two members on the same number never swap places between two
+        reads of the same screen. Test accounts are left out before ranking, so
+        the places have no gaps."""
         return self._all(
             "with c as ("
             "  select r.inviter_id as uid, count(*)::int as invites,"
@@ -477,6 +483,7 @@ class PgStore:
             "    join public.profiles p on p.id = r.inviter_id"
             "   where r.created_at >= %s and r.created_at < %s"
             "     and r.rewarded_at is not null"
+            "     and r.rewarded_at < %s"
             "     and not coalesce(p.is_test, false)"
             "   group by 1),"
             " ranked as ("
@@ -486,7 +493,7 @@ class PgStore:
             " select p.id::text as user_id, p.member_code, p.display_name,"
             "        k.invites, k.place"
             "   from ranked k join public.profiles p on p.id = k.uid"
-            "  order by k.place", (start, end))
+            "  order by k.place", (start, end, end))
 
     def contest_prize_paid(self, user_id, reason):
         """True when this member already has a ledger row for this contest."""

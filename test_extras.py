@@ -2057,6 +2057,73 @@ check("28aa the contest screen speaks English", "Referral contest" in english
 check("28ab and Russian", "Конкурс приглашений" in russian
       and "Твоё место: #3" in russian, russian[:400])
 
+# ------------------------------------------------- the closing rule of the contest
+# An invite has two moments: the signup and the approval on the invited member's
+# first task. Both have to land inside the window, otherwise the standings would
+# keep moving after the announced last day.
+check("28ac the window ends at the midnight after the last day",
+      bot.CONTEST_END == datetime.datetime(2026, 12, 31, 0, 0, tzinfo=bot.CAIRO)
+      and bot.CONTEST_LAST_DAY == datetime.datetime(2026, 12, 30, 23, 59, 59, tzinfo=bot.CAIRO),
+      (bot.CONTEST_END, bot.CONTEST_LAST_DAY))
+check("28ad the last second of the contest is inside it and the next one is not",
+      bot.contest_state(datetime.datetime(2026, 12, 30, 23, 59, 59, tzinfo=bot.CAIRO)) == "running"
+      and bot.contest_state(datetime.datetime(2026, 12, 31, 0, 0, tzinfo=bot.CAIRO)) == "ended",
+      bot.CONTEST_END)
+check("28ae the window still reads as 21/12 to 30/12 and ten days",
+      bot.CONTEST_DAYS == 10 and "30/12" in bot.contest_window_line()
+      and "21/12" in bot.contest_window_line(), bot.contest_window_line())
+
+
+class _BoardStore(pg_store.PgStore):
+    """Just the ranking query, with the database replaced by a recorder."""
+
+    def __init__(self):
+        self.calls = []
+
+    def _all(self, sql, params=None):
+        self.calls.append((" ".join(sql.split()), params))
+        return []
+
+
+_board = _BoardStore()
+_board.contest_leaderboard(bot.CONTEST_START, bot.CONTEST_END)
+_board_sql, _board_params = _board.calls[0]
+check("28af the ranking wants the signup inside the window",
+      "r.created_at >= %s and r.created_at < %s" in _board_sql, _board_sql[:220])
+check("28ag and the first task approved inside it too, so a late approval never counts",
+      "r.rewarded_at < %s" in _board_sql, _board_sql[:400])
+check("28ah both bounds get the same window, so the two can never drift apart",
+      _board_params == (bot.CONTEST_START, bot.CONTEST_END, bot.CONTEST_END), _board_params)
+check("28ai the rule the member reads names the last minute",
+      "30/12 11:59" in bot.contest_rule_line(), bot.contest_rule_line())
+
+bot.local_now = lambda: datetime.datetime(2026, 12, 24, 12, 0, tzinfo=bot.CAIRO)
+mark = len(OUT)
+cb("contest", MEMBER)
+body = "\n".join(texts(mark))
+check("28aj the member screen carries the closing rule", "30/12 11:59" in body, body[-500:])
+mark = len(OUT)
+cb("contest:admin", OWNER)
+body = "\n".join(texts(mark))
+check("28ak the admin screen carries it too, above the payout", "30/12 11:59" in body, body[-500:])
+
+bot.local_now = lambda: datetime.datetime(2026, 12, 31, 10, 0, tzinfo=bot.CAIRO)
+mark = len(OUT)
+cb("contest:payask", OWNER)
+body = "\n".join(texts(mark))
+check("28al the last screen before the points move repeats it", "30/12 11:59" in body, body[:600])
+KV.pop("contest_payout:" + bot.contest_key(), None)
+
+bot.local_now = lambda: datetime.datetime(2026, 12, 24, 12, 0, tzinfo=bot.CAIRO)
+bot.set_lang("en")
+english = bot.contest_text({"id": "u1"}, bot.contest_rows())
+bot.set_lang("ru")
+russian = bot.contest_text({"id": "u1"}, bot.contest_rows())
+bot.set_lang("ar")
+bot.local_now = real_local_now
+check("28am the closing rule is translated into English and Russian",
+      "11:59 PM" in english and "23:59" in russian, (english[-260:], russian[-260:]))
+
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
 if failed:

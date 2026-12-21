@@ -4813,23 +4813,28 @@ def conflict_exit(conflicts):
 # the window is two constants here so a change is one edit. Nothing is paid until
 # the window has ended and the admin presses the button.
 CONTEST_START = datetime.datetime(2026, 12, 21, 0, 0, tzinfo=CAIRO)
-CONTEST_END = datetime.datetime(2026, 12, 30, 23, 59, 59, tzinfo=CAIRO)
+# The window is half-open: [CONTEST_START, CONTEST_END). The end is the midnight
+# after the last day, so the last second of 30/12 still counts and nothing on
+# 31/12 does. An invite also needs its first-task approval inside the same
+# window, so an approval that lands on 31/12 never moves a closed ranking.
+CONTEST_END = datetime.datetime(2026, 12, 31, 0, 0, tzinfo=CAIRO)
+CONTEST_LAST_DAY = CONTEST_END - datetime.timedelta(seconds=1)   # 30/12 23:59:59
 CONTEST_TOP = 10                        # rows the member screen shows
 CONTEST_PRIZES = {1: 25000, 2: 15000, 3: 10000}
 CONTEST_REST_PRIZE = 1000               # every other place in the ranking
-CONTEST_DAYS = (CONTEST_END.date() - CONTEST_START.date()).days + 1
+CONTEST_DAYS = (CONTEST_END.date() - CONTEST_START.date()).days
 
 
 def contest_key():
     """One name per contest: the ledger reason and the payout marker use it."""
-    return "%s_%s" % (CONTEST_START.date().isoformat(), CONTEST_END.date().isoformat())
+    return "%s_%s" % (CONTEST_START.date().isoformat(), CONTEST_LAST_DAY.date().isoformat())
 
 
 def contest_reason():
     """The ledger reason. It carries the window, so a member paid in this contest
     is never skipped in a later one."""
     return "جوايز مسابقة الإحالات %s - %s" % (CONTEST_START.strftime("%d/%m"),
-                                             CONTEST_END.strftime("%d/%m"))
+                                             CONTEST_LAST_DAY.strftime("%d/%m"))
 
 
 def contest_state(now=None):
@@ -4837,7 +4842,7 @@ def contest_state(now=None):
     now = now or local_now()
     if now < CONTEST_START:
         return "before"
-    if now > CONTEST_END:
+    if now >= CONTEST_END:
         return "ended"
     return "running"
 
@@ -4893,8 +4898,15 @@ def count_word(unit, count, lang=None):
 
 def contest_window_line():
     return tr("📅 من %s لـ %s · %s %s") % (CONTEST_START.strftime("%d/%m"),
-                                            CONTEST_END.strftime("%d/%m"),
+                                            CONTEST_LAST_DAY.strftime("%d/%m"),
                                             _num(CONTEST_DAYS), count_word("day", CONTEST_DAYS))
+
+
+def contest_rule_line():
+    """The closing rule in one place, so the member screen, the admin screen and
+    the last confirmation before the points move all say exactly the same thing."""
+    return tr("🕛 الدعوة بتتحسب لو الموافقة على أول مهمة جت قبل %s 11:59 م بتوقيت القاهرة.") % \
+        CONTEST_LAST_DAY.strftime("%d/%m")
 
 
 def contest_who(row):
@@ -4936,7 +4948,7 @@ def contest_text(profile, rows, now=None):
     if state == "before":
         lines.append(tr("⏳ المسابقة بتبدأ %s") % CONTEST_START.strftime("%d/%m"))
     elif state == "ended":
-        lines.append(tr("🏁 المسابقة خلصت %s") % CONTEST_END.strftime("%d/%m"))
+        lines.append(tr("🏁 المسابقة خلصت %s") % CONTEST_LAST_DAY.strftime("%d/%m"))
     else:
         left = contest_days_left(now)
         lines.append(tr("⏳ باقي %s %s") % (_num(left), count_word("day", left)))
@@ -4957,6 +4969,7 @@ def contest_text(profile, rows, now=None):
     else:
         lines += ["", tr("👤 انت لسه من غير دعوات في المسابقة.")]
     lines += ["", tr("✅ الدعوة بتتحسب بعد أول مهمة للعضو اللي دعتّه."),
+              contest_rule_line(),
               tr("🥇🥈🥉 المراكز التلاتة الأولى ليهم جوائز كبيرة، والباقي من اللي في الترتيب ليه مكافأة."),
               tr("ℹ️ الجوايز نقاط جوه البوت، مش كاش.")]
     return "\n".join(lines)
@@ -4988,7 +5001,7 @@ def contest_admin_text(rows, now=None):
         left = contest_days_left(now)
         lines.append(tr("⏳ المسابقة شغالة — باقي %s %s") % (_num(left), count_word("day", left)))
     else:
-        lines.append(tr("🏁 المسابقة خلصت %s") % CONTEST_END.strftime("%d/%m"))
+        lines.append(tr("🏁 المسابقة خلصت %s") % CONTEST_LAST_DAY.strftime("%d/%m"))
     if rows is None:
         lines += ["", tr("مش قادر أجيب الترتيب دلوقتي. جرّب تاني بعد شوية.")]
         return "\n".join(lines)
@@ -5004,7 +5017,8 @@ def contest_admin_text(rows, now=None):
             _num(len(rest) * CONTEST_REST_PRIZE)))
     total = sum(contest_prize_for(row.get("place")) for row in rows)
     lines += ["", tr("💰 الإجمالي: <b>%s</b> نقطة لـ <b>%s</b> %s") % (
-        _num(total), _num(len(rows)), count_word("member", len(rows)))]
+        _num(total), _num(len(rows)), count_word("member", len(rows))),
+        contest_rule_line()]
     marker = contest_paid_marker()
     if marker:
         lines += ["", tr("✅ الجوايز اتصرفت في %s.") % (marker.get("at") or "")]
@@ -5040,7 +5054,7 @@ def ask_pay_contest(chat_id, message_id, tg_user):
     rows = contest_rows() or []
     if contest_state() != "ended":
         edit(chat_id, message_id,
-             tr("المسابقة لسه شغالة. الجوايز بتتصرف بعد %s.") % CONTEST_END.strftime("%d/%m"),
+             tr("المسابقة لسه شغالة. الجوايز بتتصرف بعد %s.") % CONTEST_LAST_DAY.strftime("%d/%m"),
              contest_admin_keyboard(rows))
         return
     if not rows or contest_paid_marker():
@@ -5051,6 +5065,7 @@ def ask_pay_contest(chat_id, message_id, tg_user):
         tr("⚠️ <b>تأكيد صرف الجوايز</b>"),
         tr("هتصرف <b>%s</b> نقطة لـ <b>%s</b> %s، وكل صرف بيتسجل في الليدجر.")
         % (_num(total), _num(len(rows)), count_word("member", len(rows))),
+        contest_rule_line(),
         tr("مش هينفع ترجع بعد كده."),
     ])
     edit(chat_id, message_id, text,

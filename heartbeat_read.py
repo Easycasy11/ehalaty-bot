@@ -9,6 +9,28 @@ import sys
 STALE_SECONDS = 180
 
 
+def referral_line(cur):
+    """One line about referral payouts. A referral that is still pending while
+    its invitee already has a confirmed task means the payout trigger missed:
+    that is the only thing here worth an alert. Never changes the verdict."""
+    try:
+        cur.execute(
+            "select count(*) filter (where rewarded_at is null) as pending,"
+            "       count(*) filter (where rewarded_at is not null) as paid,"
+            "       count(*) filter (where rewarded_at is null and exists ("
+            "         select 1 from public.claims c"
+            "          where c.claimant_id = referrals.invitee_id"
+            "            and c.status = 'confirmed')) as stuck"
+            " from public.referrals")
+        pending, paid, stuck = cur.fetchone()
+    except Exception as exc:  # a broken count must never change the verdict
+        print("REFERRALS: unknown (%s)" % exc)
+        return
+    print("REFERRALS: pending=%s paid=%s stuck=%s" % (pending, paid, stuck))
+    if stuck:
+        print("ALERT: %s referral(s) pending although the invitee already did a task" % stuck)
+
+
 def main():
     dsn = os.environ.get("DATABASE_URL", "").strip()
     if not dsn:
@@ -28,6 +50,7 @@ def main():
         return 1
     for run_id, started, beat, age in rows:
         print("run %s | started %s | last beat %s | %ss ago" % (run_id, started, beat, age))
+    referral_line(cur)
     age = rows[0][3]
     if age is not None and age <= STALE_SECONDS:
         print("VERDICT: ALIVE (newest beat %ss old, limit %ss)" % (age, STALE_SECONDS))

@@ -1654,6 +1654,43 @@ check("23g a silent poller is called silent, a fresh beat is called alive",
       __import__("heartbeat_read").STALE_SECONDS >= 2 * worker.HEARTBEAT_SECONDS,
       __import__("heartbeat_read").STALE_SECONDS)
 
+class _ReferralCur:
+    def __init__(self, row):
+        self.row = row
+    def execute(self, *_a, **_k):
+        return None
+    def fetchone(self):
+        return self.row
+
+
+def _referral_line(row):
+    import io, contextlib
+    hr = __import__("heartbeat_read")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        hr.referral_line(_ReferralCur(row))
+    return buf.getvalue()
+
+
+_quiet = _referral_line((29, 600, 0))
+check("23h a healthy referral count prints one quiet line",
+      "pending=29" in _quiet and "paid=600" in _quiet and "ALERT" not in _quiet, _quiet)
+_loud = _referral_line((1, 600, 2))
+check("23i a referral stuck after the invitee's task raises the alert",
+      "ALERT" in _loud and "2 referral" in _loud, _loud)
+class _BrokenCur(_ReferralCur):
+    def execute(self, *_a, **_k):
+        raise RuntimeError("relation does not exist")
+
+
+import io as _io, contextlib as _ctx
+_buf = _io.StringIO()
+with _ctx.redirect_stdout(_buf):
+    __import__("heartbeat_read").referral_line(_BrokenCur(None))
+_broken = _buf.getvalue()
+check("23j a broken count says unknown and never turns into an alert",
+      "unknown" in _broken and "ALERT" not in _broken, _broken)
+
 # ---------------------------------------------------------------- the owner's AI key
 SECRET_KEY = "AIzaSyTESTKEY0123456789abcdefghij"
 

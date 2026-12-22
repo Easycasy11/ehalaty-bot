@@ -450,7 +450,10 @@ def gate_config():
         except StoreError as exc:
             log.error("gate settings failed: %s", exc)
             return []
-        handles = [h.strip() for h in re.split(r"[\s,;]+", raw or "") if h.strip()]
+        # Entries are separated by commas, semicolons or newlines -- never by
+        # spaces, because a private channel's entry carries a label that can
+        # contain a space: `chat_id|Egypt Osint|https://t.me/+...`.
+        handles = [h.strip() for h in re.split(r"[,;\r\n]+", raw or "") if h.strip()]
         GATE.update(handles=handles, enabled=bool(enabled and handles), loaded_at=now)
         log.info("gate settings: channels=%s enabled=%s", handles, GATE["enabled"])
     return list(GATE["handles"]) if GATE["enabled"] else []

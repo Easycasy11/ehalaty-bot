@@ -2186,6 +2186,26 @@ check("29j a post in a channel also records the channel id",
 check("29k the poller asks Telegram for my_chat_member and channel_post",
       '"my_chat_member", "channel_post"' in open("bot.py", encoding="utf-8").read(), "")
 
+class _GateStore:
+    def __init__(self, text):
+        self.text = text
+
+    def setting_text(self, key, default=None):
+        return self.text if key == "gate_channels" else default
+
+    def setting(self, key, default=None):
+        return 1 if key == "gate_enabled" else default
+
+
+_real_store = bot.store
+bot.store = _GateStore("@Easycash26,@mohammedmony0," + PRIVATE)
+bot.GATE.update(handles=[], enabled=False, loaded_at=0.0)
+_entries = bot.gate_config()
+check("29l a channel name with a space stays one entry",
+      _entries == ["@Easycash26", "@mohammedmony0", PRIVATE], _entries)
+bot.store = _real_store
+bot.GATE.update(handles=[], enabled=False, loaded_at=0.0)
+
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
 if failed:

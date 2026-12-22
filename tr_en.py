@@ -807,4 +807,8 @@ EN = {
         "✅ An invite counts once the member you invited has done their first task.",
     "🕛 الدعوة بتتحسب لو الموافقة على أول مهمة جت قبل %s 11:59 م بتوقيت القاهرة.":
         "🕛 An invite counts only if that first task was approved before %s, 11:59 PM Cairo time.",
+    '📣 <b>قناة جديدة البوت أدمن فيها</b>\n\n%s\nchat_id: <code>%s</code>\n\nقوللي أضيفها كاشتراك إجباري وأنا أظبطها.':
+        "📣 <b>A new channel where the bot is an admin</b>\n\n%s\nchat_id: <code>%s</code>\n\nTell me to add it as a forced subscription and I will set it up.",
+    '📣 القناة':
+        "📣 The channel",
 }

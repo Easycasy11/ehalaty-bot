@@ -432,6 +432,38 @@ class PgStore:
                 "pending": int((row or {}).get("pending") or 0),
                 "active7": int((row or {}).get("active7") or 0)}
 
+    def remember_chat(self, chat_id, title=None, username=None, kind=None):
+        """Write down a channel the bot can see, and say whether it is new.
+
+        A private channel's id arrives only inside an update, so it is stored the
+        moment it is seen. True means this is the first time the bot saw it.
+        """
+        if not chat_id:
+            return False
+        row = self._one("select 1 as seen from public.bot_channels_seen where chat_id = %s", (chat_id,))
+        self._exec(
+            "insert into public.bot_channels_seen (chat_id, title, username, kind)"
+            " values (%s, %s, %s, %s)"
+            " on conflict (chat_id) do update set title = coalesce(excluded.title, bot_channels_seen.title),"
+            "   username = coalesce(excluded.username, bot_channels_seen.username),"
+            "   kind = coalesce(excluded.kind, bot_channels_seen.kind)",
+            (chat_id, title, username, kind))
+        return not row
+
+    def mark_chat_post(self, chat_id, title=None, username=None, kind=None):
+        """A post in a channel the bot can see: remember it and touch last_post_at."""
+        if not chat_id:
+            return False
+        row = self._one("select 1 as seen from public.bot_channels_seen where chat_id = %s", (chat_id,))
+        self._exec(
+            "insert into public.bot_channels_seen (chat_id, title, username, kind, last_post_at)"
+            " values (%s, %s, %s, %s, now())"
+            " on conflict (chat_id) do update set title = coalesce(excluded.title, bot_channels_seen.title),"
+            "   username = coalesce(excluded.username, bot_channels_seen.username),"
+            "   kind = coalesce(excluded.kind, bot_channels_seen.kind), last_post_at = now()",
+            (chat_id, title, username, kind))
+        return not row
+
     def needs_task_notice(self, user_id):
         """True for a member who still has no points and never heard how to earn
         the signup reward. No time window: someone who signs up on the site and

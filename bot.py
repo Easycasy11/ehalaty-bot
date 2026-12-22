@@ -456,16 +456,40 @@ def gate_config():
     return list(GATE["handles"]) if GATE["enabled"] else []
 
 
+def gate_parts(entry):
+    """(label, chat reference, invite link) for one forced-subscription entry.
+
+    An entry is a public handle (@name), a bare chat id, or
+    `label|chat_id|link` for a private channel: a private channel has no
+    @username, so it can only be checked by id and joined through its invite
+    link. The label is what the member sees on the button.
+    """
+    entry = (entry or "").strip()
+    parts = [p.strip() for p in entry.split("|")]
+    if len(parts) >= 2 and parts[0]:
+        # chat_id|label|invite link -- the id first, so a private channel reads
+        # like any other entry and the label is only what the member sees.
+        return (parts[1] or parts[0]), parts[0], (parts[2] if len(parts) > 2 and parts[2] else None)
+    return entry, entry, None
+
+
 def gate_link(handle):
-    if not handle:
+    label, ref, link = gate_parts(handle)
+    if link:
+        return link
+    if not ref:
         return None
-    if handle.startswith("http"):
-        return handle
-    if handle.startswith("@"):
-        return "https://t.me/" + handle[1:]
-    if re.fullmatch(r"-?\d+", handle):
+    if ref.startswith("http"):
+        return ref
+    if ref.startswith("@"):
+        return "https://t.me/" + ref[1:]
+    if re.fullmatch(r"-?\d+", ref):
         return None  # a bare chat id has no public link to offer
-    return "https://t.me/" + handle
+    return "https://t.me/" + ref
+
+
+def gate_label(handle):
+    return gate_parts(handle)[0]
 
 
 def warn_owner_once(key, text):
@@ -495,7 +519,7 @@ def membership(tg_id, handle, force=False):
         log.info("channel gate: user %s in %s -> %s (cached %ss ago)", tg_id, handle,
                  "ok" if cached[0] else "not subscribed", int(now - cached[1]))
         return cached[0]
-    member = call("getChatMember", chat_id=handle, user_id=tg_id)
+    member = call("getChatMember", chat_id=gate_parts(handle)[1], user_id=tg_id)
     if member is None:
         log.warning("channel gate: cannot verify membership in %s (bot not admin?)", handle)
         warn_owner_once(handle, tr("⚠️ <b>فحص الاشتراك واقف في قناة</b>\n\n"
@@ -536,7 +560,7 @@ def send_gate(chat_id, message_id=None, missing=None, again=False):
     for handle in missing:
         link = gate_link(handle)
         if link:
-            kb.append([{"text": tr("📣 اشترك: %s") % handle, "url": link}])
+            kb.append([{"text": tr("📣 اشترك: %s") % gate_label(handle), "url": link}])
     kb.append([{"text": tr("✅ تحققت"), "callback_data": "gate:check"}])
     if message_id:
         edit(chat_id, message_id, text, kb)
@@ -5164,7 +5188,8 @@ def main():
             return
         try:
             updates = call("getUpdates", offset=offset, timeout=25,
-                           allowed_updates=["message", "callback_query", "pre_checkout_query"])
+                           allowed_updates=["message", "callback_query", "pre_checkout_query",
+                                            "my_chat_member", "channel_post"])
         except Exception as exc:  # keep the loop alive whatever happens
             log.exception("getUpdates failed: %s", exc)
             time.sleep(3)
@@ -5187,8 +5212,72 @@ def main():
                     on_callback(upd["callback_query"])
                 elif "pre_checkout_query" in upd:
                     on_pre_checkout(upd["pre_checkout_query"])
+                elif "my_chat_member" in upd:
+                    on_my_chat_member(upd["my_chat_member"])
+                elif "channel_post" in upd:
+                    on_channel_post(upd["channel_post"])
             except Exception:
                 log.exception("handler failed")
+
+
+
+# ------------------------------------------------- channels the bot can see
+def remember_channel(chat, posted=False):
+    """Store a channel's id the moment Telegram shows it, and say if it is new."""
+    chat_id = (chat or {}).get("id")
+    if not chat_id:
+        return False
+    title = (chat or {}).get("title")
+    username = (chat or {}).get("username")
+    kind = (chat or {}).get("type")
+    try:
+        if posted:
+            return store.mark_chat_post(chat_id, title, username, kind)
+        return store.remember_chat(chat_id, title, username, kind)
+    except Exception as exc:  # never break the poller over this
+        log.warning("remember channel %s: %s", chat_id, exc)
+        return False
+
+
+def on_my_chat_member(upd):
+    """The bot was added to, promoted in, or removed from a chat.
+
+    A private channel has no @username, so this update is the only place its
+    chat id appears. It is stored, and the owner is told the id once, so a
+    channel can be made a forced subscription without guessing.
+    """
+    chat = (upd or {}).get("chat") or {}
+    new = (upd or {}).get("new_chat_member") or {}
+    status = new.get("status")
+    log.info("my_chat_member: chat %s (%s) -> %s", chat.get("id"), chat.get("type"), status)
+    if (chat.get("type") or "") != "channel":
+        return
+    if status not in ("administrator", "creator"):
+        return
+    if not remember_channel(chat):
+        return
+    try:
+        row = store.admin_telegram_id()
+    except StoreError as exc:
+        log.error("admin_telegram_id failed: %s", exc)
+        return
+    tg = (row or {}).get("telegram_id") if isinstance(row, dict) else row
+    if not tg:
+        return
+    send(tg, tr("📣 <b>قناة جديدة البوت أدمن فيها</b>\n\n%s\nchat_id: <code>%s</code>\n\n"
+                "قوللي أضيفها كاشتراك إجباري وأنا أظبطها.") % (
+                    html.escape(chat.get("title") or "?"), chat.get("id")),
+         [[{"text": tr("📣 القناة"), "url": "https://t.me/c/%s" % str(chat.get("id")).replace("-100", "", 1)}]]
+         if str(chat.get("id")).startswith("-100") else None)
+
+
+def on_channel_post(message):
+    """A post in a channel where the bot is an admin: remember that channel."""
+    chat = (message or {}).get("chat") or {}
+    if (chat.get("type") or "") != "channel":
+        return
+    if remember_channel(chat, posted=True):
+        log.info("channel_post: first sight of channel %s (%s)", chat.get("id"), chat.get("title"))
 
 
 if __name__ == "__main__":

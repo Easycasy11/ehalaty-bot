@@ -75,6 +75,14 @@ class FakeStore:
     def admin_telegram_id(self):
         return {"telegram_id": 555002}
 
+    def remember_chat(self, chat_id, title=None, username=None, kind=None):
+        new = chat_id not in SEEN_CHATS
+        SEEN_CHATS[chat_id] = {"title": title, "username": username, "kind": kind}
+        return new
+
+    def mark_chat_post(self, chat_id, title=None, username=None, kind=None):
+        return self.remember_chat(chat_id, title, username, kind)
+
     def ensure_user(self, tg_id, username=None, first_name=None):
         uid = {555001: "u1", 555002: "u2", 555003: "u3"}.get(tg_id, "u1")
         return {"id": uid, "display_name": first_name or "عضو", "points": BALANCE.get(uid, 100),
@@ -363,6 +371,7 @@ class FakeStore:
         return row
 
 
+SEEN_CHATS = {}
 STORE = FakeStore()
 bot.store = STORE
 bot.limits = STORE.limits()
@@ -2123,6 +2132,59 @@ bot.set_lang("ar")
 bot.local_now = real_local_now
 check("28am the closing rule is translated into English and Russian",
       "11:59 PM" in english and "23:59" in russian, (english[-260:], russian[-260:]))
+
+
+# ------------------------------------------- a private channel as a forced sub
+PRIVATE = "-1002233445566|Egypt Osint|https://t.me/+JilU2b4HkQE5OTM8"
+check("29a a private channel entry splits into label, id and link",
+      bot.gate_parts(PRIVATE) == ("Egypt Osint", "-1002233445566", "https://t.me/+JilU2b4HkQE5OTM8"),
+      bot.gate_parts(PRIVATE))
+check("29b a public handle keeps its name and t.me link",
+      bot.gate_parts("@Easycash26") == ("@Easycash26", "@Easycash26", None)
+      and bot.gate_link("@Easycash26") == "https://t.me/Easycash26", bot.gate_link("@Easycash26"))
+check("29c the member is offered the invite link of a private channel",
+      bot.gate_link(PRIVATE) == "https://t.me/+JilU2b4HkQE5OTM8"
+      and bot.gate_label(PRIVATE) == "Egypt Osint", bot.gate_link(PRIVATE))
+
+_SEEN = []
+_real_call = bot.call
+bot.call = lambda method, **payload: _SEEN.append((method, payload.get("chat_id"))) or {"status": "left"}
+bot.GATE["members"].clear()
+check("29d the membership check asks about the chat id, never the label",
+      bot.membership(555001, PRIVATE) is False
+      and _SEEN[-1] == ("getChatMember", "-1002233445566"), _SEEN[-1:])
+bot.call = _real_call
+
+bot.GATE.update(handles=[PRIVATE], enabled=True, loaded_at=time.time())
+KEYBOARDS.clear()
+OUT.clear()
+bot.send_gate(555001, None, [PRIVATE])
+_flat = [b for row in (KEYBOARDS[-1].get("inline_keyboard") or []) for b in row] if KEYBOARDS else []
+check("29e an unsubscribed member gets a join button named after the channel",
+      any(b.get("url") == "https://t.me/+JilU2b4HkQE5OTM8" and "Egypt Osint" in (b.get("text") or "")
+          for b in _flat), _flat)
+check("29f the gate screen never shows the raw setting",
+      "|" not in "\n".join(t for _m, t in OUT), OUT[-1:])
+bot.GATE.update(handles=[], enabled=False, loaded_at=0.0)
+
+SEEN_CHATS.clear()
+OUT.clear()
+_ADDED = {"chat": {"id": -1002233445566, "type": "channel", "title": "Egypt Osint"},
+          "new_chat_member": {"status": "administrator"}}
+bot.on_my_chat_member(_ADDED)
+check("29g a channel the bot is made admin of is remembered with its id",
+      (SEEN_CHATS.get(-1002233445566) or {}).get("title") == "Egypt Osint", SEEN_CHATS)
+check("29h the owner is told the chat id once",
+      any("-1002233445566" in t for _m, t in OUT), OUT[-2:])
+OUT.clear()
+bot.on_my_chat_member(_ADDED)
+check("29i hearing the same channel again does not message the owner twice", OUT == [], OUT)
+SEEN_CHATS.clear()
+bot.on_channel_post({"chat": {"id": -1009999999999, "type": "channel", "title": "X"}})
+check("29j a post in a channel also records the channel id",
+      -1009999999999 in SEEN_CHATS, SEEN_CHATS)
+check("29k the poller asks Telegram for my_chat_member and channel_post",
+      '"my_chat_member", "channel_post"' in open("bot.py", encoding="utf-8").read(), "")
 
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))

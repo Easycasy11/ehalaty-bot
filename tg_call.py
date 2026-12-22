@@ -49,11 +49,27 @@ def main():
     except Exception as exc:
         print("PARAMS is not JSON: %s" % exc)
         return 1
-    status, body = api(method, params)
-    print("method:", method, "| params:", json.dumps(params, ensure_ascii=False))
-    print("http:", status, "| ok:", body.get("ok"), "| description:", body.get("description"))
-    print(json.dumps(body.get("result"), ensure_ascii=False, indent=2)[:4000])
-    return 0 if body.get("ok") else 1
+
+    # METHOD may name several read-only methods, comma separated, with PARAMS
+    # either one object used for all of them or one object per method.
+    methods = [m.strip() for m in method.split(",") if m.strip()]
+    if any(m.lower() not in READ_ONLY for m in methods):
+        print("refused: only read-only methods are allowed: %s" % sorted(READ_ONLY))
+        return 1
+    if isinstance(params, dict):
+        params = [params] * len(methods)
+    if not isinstance(params, list) or len(params) != len(methods):
+        print("PARAMS must be one object, or one object per method")
+        return 1
+
+    ok = True
+    for name, one in zip(methods, params):
+        status, body = api(name, one)
+        print("method:", name, "| params:", json.dumps(one, ensure_ascii=False))
+        print("http:", status, "| ok:", body.get("ok"), "| description:", body.get("description"))
+        print(json.dumps(body.get("result"), ensure_ascii=False, indent=2)[:4000])
+        ok = ok and bool(body.get("ok"))
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

@@ -5274,13 +5274,53 @@ def on_my_chat_member(upd):
          if str(chat.get("id")).startswith("-100") else None)
 
 
+HEART = "\u2764"  # the heart Telegram lets a bot put on a post
+
+
+def react_chats():
+    """Chats where every new post gets the heart, from app_settings react_chats.
+
+    Empty by default: a channel is only reacted in when the owner lists it, so
+    a new channel never starts reacting on its own.
+    """
+    try:
+        raw = store.setting_text("react_chats") or ""
+    except StoreError as exc:
+        log.error("react_chats setting failed: %s", exc)
+        return []
+    return [h.strip() for h in re.split(r"[,;\r\n]+", raw) if h.strip()]
+
+
+def react_to_post(chat, message_id):
+    """Put the heart on one channel post. True when Telegram accepted it."""
+    chat = chat or {}
+    wanted = react_chats()
+    if not wanted or not message_id:
+        return False
+    handle = "@" + (chat.get("username") or "") if chat.get("username") else None
+    if str(chat.get("id")) not in wanted and handle not in wanted:
+        return False
+    ok = call("setMessageReaction", chat_id=chat.get("id"), message_id=message_id,
+              reaction=[{"type": "emoji", "emoji": HEART}])
+    if ok:
+        log.info("reaction: heart on %s/%s", chat.get("id"), message_id)
+    else:
+        log.warning("reaction refused on %s/%s: %s", chat.get("id"), message_id,
+                    LAST_ERROR.get("value") or "no answer")
+    return bool(ok)
+
+
 def on_channel_post(message):
-    """A post in a channel where the bot is an admin: remember that channel."""
+    """A post in a channel where the bot is an admin: remember it, and react."""
     chat = (message or {}).get("chat") or {}
     if (chat.get("type") or "") != "channel":
         return
     if remember_channel(chat, posted=True):
         log.info("channel_post: first sight of channel %s (%s)", chat.get("id"), chat.get("title"))
+    try:
+        react_to_post(chat, (message or {}).get("message_id"))
+    except Exception as exc:  # a reaction must never break the poller
+        log.warning("reaction failed: %s", exc)
 
 
 if __name__ == "__main__":

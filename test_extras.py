@@ -2203,6 +2203,58 @@ bot.GATE.update(handles=[], enabled=False, loaded_at=0.0)
 _entries = bot.gate_config()
 check("29l a channel name with a space stays one entry",
       _entries == ["@Easycash26", "@mohammedmony0", PRIVATE], _entries)
+
+# --------------------------------------------- the heart on a channel's posts
+class _ReactStore:
+    def __init__(self, text):
+        self.text = text
+
+    def setting_text(self, key, default=None):
+        return self.text if key == "react_chats" else default
+
+    def mark_chat_post(self, chat_id, title=None, username=None, kind=None):
+        SEEN_CHATS[chat_id] = {"title": title, "kind": kind}
+        return True
+
+    def remember_chat(self, chat_id, title=None, username=None, kind=None):
+        return self.mark_chat_post(chat_id, title, username, kind)
+
+
+_REACTS = []
+_real_store = bot.store
+_real_call = bot.call
+bot.store = _ReactStore("-1002081061708")
+bot.call = lambda method, **payload: _REACTS.append((method, payload)) or {"message_id": 1}
+_OK = bot.react_to_post({"id": -1002081061708, "type": "channel", "title": "Easycash26"}, 4200)
+check("29m a post in a listed channel gets the heart",
+      _OK is True and _REACTS[-1][0] == "setMessageReaction"
+      and _REACTS[-1][1]["message_id"] == 4200
+      and _REACTS[-1][1]["reaction"][0]["emoji"] == "\u2764", _REACTS[-1:])
+_before = len(_REACTS)
+check("29n a channel that is not listed is left alone",
+      bot.react_to_post({"id": -1002842798408, "type": "channel"}, 1041) is False
+      and len(_REACTS) == _before, _REACTS[_before:])
+bot.store = _ReactStore("")
+check("29o with no channel listed nothing is reacted on",
+      bot.react_to_post({"id": -1002081061708}, 4201) is False and len(_REACTS) == _before, "")
+bot.store = _ReactStore("-1002081061708")
+bot.call = lambda method, **payload: None
+check("29p a refusal is reported, not raised",
+      bot.react_to_post({"id": -1002081061708}, 4202) is False, "")
+bot.store = _real_store
+bot.call = _real_call
+
+_REACTS.clear()
+bot.store = _ReactStore("-1002081061708")
+bot.call = lambda method, **payload: _REACTS.append((method, payload)) or {"message_id": 1}
+SEEN_CHATS.clear()
+bot.on_channel_post({"chat": {"id": -1002081061708, "type": "channel", "title": "Easycash26"},
+                     "message_id": 4300})
+check("29q a new channel post is remembered and reacted on in the same pass",
+      -1002081061708 in SEEN_CHATS
+      and any(m == "setMessageReaction" and p.get("message_id") == 4300 for m, p in _REACTS), _REACTS)
+bot.store = _real_store
+bot.call = _real_call
 bot.store = _real_store
 bot.GATE.update(handles=[], enabled=False, loaded_at=0.0)
 

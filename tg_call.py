@@ -40,9 +40,6 @@ def main():
         print("TELEGRAM_BOT_TOKEN is missing")
         return 1
     method = (os.environ.get("METHOD") or "").strip()
-    if method.lower() not in READ_ONLY:
-        print("refused: %r is not a read-only method" % method)
-        return 1
     raw = (os.environ.get("PARAMS") or "").strip() or "{}"
     try:
         params = json.loads(raw)

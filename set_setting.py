@@ -18,6 +18,7 @@ ALLOWED = {
     "gate_channels", "gate_channel", "gate_enabled",
     "autopost_enabled", "autopost_channel", "nudge_enabled",
     "referral_bonus", "referral_cap", "starter_points", "publish_cost",
+    "react_chats",
 }
 
 

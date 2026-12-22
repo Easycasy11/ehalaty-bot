@@ -1,0 +1,38 @@
+name: rotation-prune
+
+# Remove named posts from the channel rotation in one transaction, keeping the
+# index on the same next post. Report only unless apply=1.
+on:
+  workflow_dispatch:
+    inputs:
+      remove:
+        description: "Message ids to remove, comma separated"
+        required: true
+      apply:
+        description: "0 = report only, 1 = write"
+        required: true
+        default: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: prune
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          REMOVE: ${{ github.event.inputs.remove }}
+          APPLY: ${{ github.event.inputs.apply }}
+        run: python3 rotation_prune.py

@@ -40,6 +40,8 @@ def main():
         answer = bot.membership(tg_id, entry, force=True)
         state = {True: "member", False: "NOT a member", None: "cannot tell (bot not admin?)"}[answer]
         print("- %-18s ref=%s link=%s -> %s" % (label, ref, link or "-", state))
+        # the exact button the member sees, built by the same function send_gate uses
+        print("  button: %s -> %s" % (label, bot.gate_link(entry) or "(no button)"))
         if answer is False:
             blocked.append(label)
 

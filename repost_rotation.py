@@ -161,6 +161,12 @@ def sweep(store=None, now=None):
             history = []
         history.append({"from": mid, "message_id": new_id, "at": stamp})
         store.kv_set(HISTORY_KEY, history[-HISTORY_KEPT:])
+        # Telegram does not send a bot its own channel post, so the heart that
+        # on_channel_post puts on a new post has to be put here as well.
+        try:
+            bot.react_to_post({"id": CHANNEL_ID, "type": "channel"}, new_id)
+        except Exception as exc:  # a reaction must never break the posting
+            print("repost: reaction failed: %s" % exc)
         return new_id
 
     print("repost: nothing could be posted, every entry is skipped, expired or refused")

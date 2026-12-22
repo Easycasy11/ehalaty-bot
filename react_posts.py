@@ -29,11 +29,41 @@ def react(chat_id, message_id):
                          reaction=[{"type": "emoji", "emoji": HEART}]))
 
 
+def newest_ids_from_web(username, count):
+    """The newest message ids from the channel's public preview page.
+
+    A public channel lists its latest posts at t.me/s/<username>, which is the
+    only reliable list: probing upward from a guessed id stops at the first run
+    of deleted posts and then reacts to the wrong window. Returns [] when the
+    page cannot be read, so the caller falls back to probing.
+    """
+    if not username:
+        return []
+    import json
+    import urllib.request
+
+    url = "https://t.me/s/%s" % username.lstrip("@")
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(request, timeout=25) as response:
+            html = response.read().decode("utf-8", "replace")
+    except Exception as exc:
+        print("could not read %s: %s" % (url, exc))
+        return []
+    import re
+    ids = [int(m) for m in re.findall(r'data-post="[^"/]+/(\d+)"', html)]
+    return sorted(set(ids), reverse=True)[:count]
+
+
 def find_head(chat_id, start):
-    """The newest message id in the chat, found by probing upward from `start`."""
+    """The newest message id in the chat, found by probing upward from `start`.
+
+    Only used when the public page is not available. The run of misses has to be
+    long, because a channel deletes posts and the gaps look like the end.
+    """
     message_id = int(start)
     misses = 0
-    while misses < 12:
+    while misses < 40:
         if probe(chat_id, message_id):
             misses = 0
         else:
@@ -56,8 +86,13 @@ def main():
         return 1
     print("chat:", chat.get("id"), "|", chat.get("title"), "| type:", chat.get("type"))
 
-    head = find_head(chat_id, start)
-    print("newest message id found:", head)
+    listed = newest_ids_from_web(chat.get("username"), count)
+    if listed:
+        print("newest %s ids from the public page: %s" % (len(listed), listed[0]))
+        head = listed[0]
+    else:
+        head = find_head(chat_id, start)
+        print("newest message id found by probing:", head)
     if head < start:
         print("refused: nothing found from id %s upward" % start)
         return 1

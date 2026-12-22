@@ -1,0 +1,32 @@
+name: tg-call
+
+# Read-only Telegram Bot API call, for checking a chat the bot was added to.
+# Dispatch with METHOD=getChat and PARAMS={"chat_id": "-100..."} and read the log.
+on:
+  workflow_dispatch:
+    inputs:
+      method:
+        description: "Read-only method, like getChat or getChatMember"
+        required: true
+      params:
+        description: 'JSON params, like {"chat_id": "@Easycash26"}'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: call
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          METHOD: ${{ github.event.inputs.method }}
+          PARAMS: ${{ github.event.inputs.params }}
+        run: python3 tg_call.py

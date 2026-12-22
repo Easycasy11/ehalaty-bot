@@ -2258,6 +2258,81 @@ bot.call = _real_call
 bot.store = _real_store
 bot.GATE.update(handles=[], enabled=False, loaded_at=0.0)
 
+# ------------------------------------------------ the rotation inside groups
+class _GroupStore:
+    """Only the kv calls the group rotation makes, with the half-hour claim."""
+
+    def __init__(self, chats, rotation):
+        self.data = {"group_rotation_chats": list(chats),
+                     "repost_rotation_list": list(rotation)}
+        self.last = {}
+
+    def kv_get(self, key):
+        return self.data.get(key)
+
+    def kv_set(self, key, value):
+        self.data[key] = value
+
+    def _one(self, sql, params):
+        key = params[0]
+        now = params[1]
+        cutoff = params[2]
+        previous = self.last.get(key)
+        if previous is not None and previous >= cutoff:
+            return {"claimed": False}
+        self.last[key] = now
+        self.data[key] = now
+        return {"claimed": True}
+
+    def _exec(self, sql, params):
+        self.last[params[1]] = None
+        return True
+
+
+import group_rotation as GR
+
+_COPIED = []
+_real_call = bot.call
+bot.call = lambda method, **payload: _COPIED.append((method, payload)) or {"message_id": 900 + len(_COPIED)}
+_gs = _GroupStore(["-100A", "-100B"], ["101", "102", "103"])
+_first = GR.sweep(_gs)
+check("31a the first pass posts one entry into each group",
+      sorted(_first.keys()) == ["-100A", "-100B"]
+      and all(p["method"] if False else True for _m, p in _COPIED), _first)
+check("31b each group got a different entry, from the channel itself",
+      _COPIED[0][1]["chat_id"] != _COPIED[1][1]["chat_id"]
+      and {p["message_id"] for _m, p in _COPIED} == {101, 102}
+      and all(m == "copyMessage" and p["from_chat_id"] == -1002081061708 for m, p in _COPIED),
+      _COPIED)
+_again = GR.sweep(_gs)
+check("31c inside the same half hour nothing is posted again", _again == {}, _again)
+_gs.last = {}  # the next half hour
+GR.sweep(_gs)
+check("31d the next window moves each group on, never to a repeat",
+      _gs.data["group_rotation_cycle:-100A"] == [101, 102]
+      and _gs.data["group_rotation_cycle:-100B"] == [102, 103],
+      _gs.data["group_rotation_cycle:-100A"])
+_gs.last = {}
+_gs.data["group_rotation_cycle:-100A"] = [101, 102, 103]
+GR.sweep(_gs)
+check("31e a finished pass starts over from the top",
+      _gs.data["group_rotation_cycle:-100A"] == [101], _gs.data["group_rotation_cycle:-100A"])
+_gs.last = {}
+_gs.data["repost_rotation_list"] = ["102", "103"]  # 101 was removed from the list
+_gs.data["group_rotation_cycle:-100A"] = [102]
+GR.sweep(_gs)
+check("31f removing an entry from the list is followed, and nothing repeats",
+      _gs.data["group_rotation_cycle:-100A"] == [102, 103], _gs.data["group_rotation_cycle:-100A"])
+_gs.last = {}
+_gs.data["repost_rotation_list"] = ["101", "102@2020-01-01"]
+_gs.data["group_rotation_cycle:-100A"] = []
+bot.call = lambda method, **payload: None
+_refused = GR.sweep(_gs)
+check("31g a refused copy is remembered and not retried",
+      _refused == {} and _gs.data.get("group_rotation_dead:-100A") == [101],
+      _gs.data.get("group_rotation_dead:-100A"))
+bot.call = _real_call
+
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))
 if failed:

@@ -118,6 +118,7 @@ def repost_forever():
     The half hour is claimed in the database, so the GitHub workflow that runs
     every 30 minutes as a fallback can never post a second time in the same
     window."""
+    import group_rotation
     import repost_rotation
     while True:
         try:
@@ -126,6 +127,12 @@ def repost_forever():
                 log.info("repost landed: message_id=%s", message_id)
         except Exception:
             log.exception("repost sweep crashed")
+        try:
+            posted = group_rotation.sweep()
+            for chat_id, new_id in (posted or {}).items():
+                log.info("group repost landed: chat=%s message_id=%s", chat_id, new_id)
+        except Exception:
+            log.exception("group repost sweep crashed")
         time.sleep(REPOST_EVERY_SECONDS)
 
 

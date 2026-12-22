@@ -1,0 +1,45 @@
+name: group-rotation
+
+# The group rotation, by hand: save the list of groups, look at the state, or run
+# one pass now. The poller also runs a pass every minute on its own.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "show | set-chats | run"
+        required: true
+        default: "show"
+      chats:
+        description: "For set-chats: comma separated chat ids"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  rotate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: rotate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          ACTION: ${{ github.event.inputs.action }}
+          CHATS: ${{ github.event.inputs.chats }}
+        run: |
+          if [ "$ACTION" = "set-chats" ]; then
+            python3 group_rotation.py --set-chats "$CHATS"
+          elif [ "$ACTION" = "run" ]; then
+            python3 group_rotation.py
+          else
+            python3 group_rotation.py --show
+          fi

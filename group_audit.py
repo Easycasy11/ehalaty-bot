@@ -22,13 +22,38 @@ def bot_id():
 
 
 def candidate_chats():
-    """Every group chat id the bot has on record."""
+    """Every group chat id the bot has on record, plus any given in EXTRA.
+
+    EXTRA is a comma separated list of @handles or chat ids, for a group the bot
+    was added to but has never written to the database.
+    """
+    import os
+
     rows = bot.store._all(
         "select distinct chat_id::text as chat_id from ("
         "  select chat_id from public.listings where type = 'group' and chat_id is not null"
         "  union all select chat_id from public.bot_group_settings"
         ") t order by 1") or []
-    return [row["chat_id"] for row in rows if row.get("chat_id")]
+    ids = [row["chat_id"] for row in rows if row.get("chat_id")]
+    for raw in (os.environ.get("EXTRA") or "").split(","):
+        item = raw.strip()
+        if not item:
+            continue
+        if item.startswith("@") or not item.lstrip("-").isdigit():
+            chat = bot.call("getChat", chat_id=item if item.startswith("@") else "@" + item)
+            if chat and chat.get("id"):
+                print("resolved %s -> %s (%s)" % (item, chat.get("id"), chat.get("title")))
+                ids.append(str(chat.get("id")))
+            else:
+                print("could not resolve %s: %s" % (item, bot.LAST_ERROR.get("value") or "no answer"))
+        else:
+            ids.append(item)
+    seen, out = set(), []
+    for chat_id in ids:
+        if chat_id not in seen:
+            seen.add(chat_id)
+            out.append(chat_id)
+    return out
 
 
 def audit(chat_id):

@@ -1,0 +1,40 @@
+name: settle-claims
+
+# Support tool: mark the named claims settled (status=confirmed) without paying
+# anything and without messaging anyone. Used when a claim's reward could not be
+# paid from its hold and the member was made whole another way: it stops the 24h
+# auto-approval sweep from ever paying the same claim twice. Dry by default.
+on:
+  workflow_dispatch:
+    inputs:
+      claim_ids:
+        description: "Claim ids, comma separated"
+        required: true
+      confirm:
+        description: "Set to yes to change the status; anything else only shows the state"
+        required: false
+        default: "no"
+
+permissions:
+  contents: read
+
+jobs:
+  settle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: settle
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CLAIM_IDS: ${{ github.event.inputs.claim_ids }}
+          CONFIRM: ${{ github.event.inputs.confirm == 'yes' && '1' || '0' }}
+        run: python settle_claims.py

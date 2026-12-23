@@ -76,9 +76,16 @@ def candidates(store):
                 add(item, key)
     for key in ("gate_channels", "react_chats"):
         row = store._one("select value::text as v from public.app_settings where key = %s", (key,))
-        if row and row.get("v"):
-            for part in str(row["v"]).replace('"', "").replace("[", "").replace("]", "").split(","):
-                add(part.split("|")[0].strip(), key)
+        if not row or not row.get("v"):
+            continue
+        try:
+            items = json.loads(row["v"])
+        except Exception:
+            items = [row["v"]]
+        if not isinstance(items, list):
+            items = [items]
+        for item in items:
+            add(str(item).split("|")[0].strip(), key)
     for row in store._all("select handle, link from public.bot_top_channels"):
         add(row.get("handle"), "top_channels")
     return found
@@ -103,6 +110,7 @@ def main():
 
     admin_rows = []
     others = []
+    seen_ids = set()
     for chat in sorted(found, key=lambda c: (not c.startswith("-"), c)):
         sources = ",".join(found[chat])
         info, err = api("getChat", chat_id=chat)
@@ -111,6 +119,10 @@ def main():
             print("CHAT %s | %s | UNREACHABLE: %s" % (chat, sources, err))
             time.sleep(0.2)
             continue
+        resolved = info.get("id")
+        if resolved in seen_ids:
+            continue
+        seen_ids.add(resolved)
         title = info.get("title") or info.get("username") or "?"
         kind = info.get("type")
         username = info.get("username")

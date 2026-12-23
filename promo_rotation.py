@@ -64,11 +64,34 @@ def release_day(store, key):
     store._exec("update public.bot_kv set value = to_jsonb(''::text), updated_at = now() where key = %s", (key,))
 
 
+# The hours the workflow fires (UTC): 10:00, 14:00, 18:00, 21:00 in Cairo.
+SLOT_HOURS = (8, 12, 16, 19)
+
+# Which of the four daily slots a chat posts in, by how many posts a day it gets.
+# Two posts a day land at 10:00 and 18:00 Cairo: morning and evening, not the
+# late one. A chat saved with no ":n" suffix posts in all four slots.
+SLOTS_FOR_COUNT = {1: (0,), 2: (0, 2), 3: (0, 1, 2), 4: (0, 1, 2, 3)}
+
 def channels(store):
     stored = store.kv_get("promo_daily_channels")
     if isinstance(stored, list) and stored:
         return [str(c).strip() for c in stored if str(c).strip()]
     return list(DEFAULT_CHANNELS)
+
+def parse_target(entry):
+    """(chat, posts a day) for one saved entry. "@name:2" means two posts a day."""
+    text = str(entry).strip()
+    head, sep, tail = text.rpartition(":")
+    if sep and head and tail.isdigit() and 1 <= int(tail) <= len(SLOT_HOURS):
+        return head.strip(), int(tail)
+    return text, len(SLOT_HOURS)
+
+def due_now(targets, hour):
+    """The chats that post in this hour: one of the four slots, or every chat."""
+    if hour not in SLOT_HOURS:
+        return list(targets)
+    slot = SLOT_HOURS.index(hour)
+    return [(t, n) for t, n in targets if slot in SLOTS_FOR_COUNT[n]]
 
 
 def post_one(chat_id, image, caption):
@@ -108,15 +131,6 @@ def main():
         print("nothing to do: the rotation starts on %s (today is %s)" % (start, today))
         return 0
 
-    # One post per slot, whatever runs and whenever they run: the slot (the UTC
-    # date plus the hour it runs in) is claimed in the database with a single
-    # conditional upsert, so two runs in the same slot can never both post.
-    # Four slots a day are allowed; a second post inside one slot is not.
-    slot = "%s-%s" % (today, datetime.now(timezone.utc).strftime("%H"))
-    if not claim_day(store, "promo_last_slot", slot):
-        print("already posted in slot %s, nothing to do" % slot)
-        return 0
-
     if len(sys.argv) > 2 and sys.argv[1] == "--set-channels":
         wanted = [c.strip() for c in sys.argv[2].split(",") if c.strip()]
         if not wanted:
@@ -126,14 +140,29 @@ def main():
         print("saved promo_daily_channels:", wanted)
         return 0
 
+    # One post per slot, whatever runs and whenever they run: the slot (the UTC
+    # date plus the hour it runs in) is claimed in the database with a single
+    # conditional upsert, so two runs in the same slot can never both post.
+    # Four slots a day are allowed; a second post inside one slot is not.
+    slot = "%s-%s" % (today, datetime.now(timezone.utc).strftime("%H"))
+    if not claim_day(store, "promo_last_slot", slot):
+        print("already posted in slot %s, nothing to do" % slot)
+        return 0
+
     index = int(store.setting("promo_rotation_index", 0) or 0)
     image, caption = POSTS[index % len(POSTS)]
-    targets = channels(store)
+    targets = [parse_target(c) for c in channels(store)]
+    due = due_now(targets, datetime.now(timezone.utc).hour)
     print("rotation index: %s -> post %s (%s)" % (index, (index % len(POSTS)) + 1, image))
-    print("channels:", targets)
+    print("channels:", ["%s (%s/day)" % (t, n) for t, n in targets])
+    print("due in this slot:", [t for t, n in due])
+    if not due:
+        print("nothing is due in this slot")
+        release_day(store, "promo_last_slot")
+        return 0
 
     failed = 0
-    for target in targets:
+    for target, _per_day in due:
         chat = bot.call("getChat", chat_id=target) or {}
         if not chat.get("id"):
             print("could not resolve %s: %s" % (target, chat))
@@ -143,14 +172,14 @@ def main():
         if not post_one(chat["id"], image, caption):
             failed += 1
 
-    if failed == len(targets):
+    if failed == len(due):
         print("nothing was posted, so the index stays at", index)
         # nothing went out at all: give the slot back so a retry can post
         release_day(store, "promo_last_slot")
         return 1
     store._exec("insert into public.app_settings (key, value) values ('promo_rotation_index', %s)"
                 " on conflict (key) do update set value = excluded.value", (index + 1,))
-    print("posted to %s of %s channels, next index: %s" % (len(targets) - failed, len(targets), index + 1))
+    print("posted to %s of %s channels, next index: %s" % (len(due) - failed, len(due), index + 1))
     return 0 if not failed else 1
 
 

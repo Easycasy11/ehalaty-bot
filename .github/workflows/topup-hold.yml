@@ -1,0 +1,43 @@
+name: topup-hold
+
+# Platform-covered top-up of one active listing's reward hold, so every remaining
+# slot can pay. Nothing is taken from any member's balance (the same mechanism as
+# the 2026-12-16 free raise) and nobody is messaged. Dry by default.
+on:
+  workflow_dispatch:
+    inputs:
+      listing:
+        description: "Listing id, or its first 6+ characters"
+        required: true
+      add:
+        description: "Points to add to held_points"
+        required: true
+      apply:
+        description: "false = preview only, true = write it"
+        required: true
+        default: "false"
+
+permissions:
+  contents: read
+
+jobs:
+  topup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: topup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          LISTING: ${{ github.event.inputs.listing }}
+          ADD: ${{ github.event.inputs.add }}
+          APPLY: ${{ github.event.inputs.apply }}
+        run: python3 topup_hold.py

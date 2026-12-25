@@ -3722,6 +3722,13 @@ def reminder_sweep():
 
 
 # --------------------------------------------------------------- weekly contest
+# Accounts that take no part in the weekly contest: the owner's own account,
+# whose 10,000,000 admin grant would otherwise win every week. They are dropped
+# from the ranking before the places are counted, so the top three real members
+# are paid.
+CONTEST_EXCLUDED = {"299b51e2-a32a-4d6f-a4a3-64a08b88feaf"}
+
+
 # The top three earners of the week that just finished get a bonus. The award is
 # paid by public.bot_award_week, which refuses a second payment for the same week
 # and place, so a restart or an overlapping run can never pay twice.
@@ -3781,15 +3788,19 @@ def contest_sweep(now=None):
         return 0
     if started_at and start < started_at:
         start = started_at  # the first week counts only from the day the contest started
+    places = 3 + len(CONTEST_EXCLUDED)
     try:
-        top = store.week_earners(start, end, limit=3)
+        top = store.week_earners(start, end, limit=places)
     except Exception as exc:
         log.warning("weekly earners failed (%s), ranking by total points instead", exc)
         try:
-            top = store.top_members(limit=3)
+            top = store.top_members(limit=places)
         except Exception as exc2:
             log.warning("contest leaderboard unavailable: %s", exc2)
             return 0
+    # An excluded account keeps its points; it just never takes a place.
+    top = [row for row in (top or [])
+           if str((row or {}).get("user_id") or "").lower() not in CONTEST_EXCLUDED][:3]
     try:
         bonuses = [int(store.setting("contest_bonus_%s" % place, default) or 0)
                    for place, default in ((1, 200), (2, 100), (3, 50))]

@@ -303,7 +303,7 @@ class FakeStore:
     # contest
     def week_earners(self, start, end, limit=3):
         return [{"user_id": "u1", "earned": 900}, {"user_id": "u2", "earned": 500},
-                {"user_id": "u3", "earned": 300}][:limit]
+                {"user_id": "u3", "earned": 300}, {"user_id": "u4", "earned": 100}][:limit]
 
     def top_members(self, limit=3):
         return [{"user_id": "u1", "earned": 100}][:limit]
@@ -653,6 +653,21 @@ KV.pop("contest_done:" + week, None)
 SETTINGS["contest_enabled"] = 0
 check("11f the contest can be turned off", bot.contest_sweep(NOW) == 0)
 SETTINGS["contest_enabled"] = 1
+
+# the owner's own account is excluded: it keeps its points but never takes a place
+_excluded = set(bot.CONTEST_EXCLUDED)
+AWARDED.clear()
+KV.pop("contest_done:" + week, None)
+bot.CONTEST_EXCLUDED = {"u1"}
+paid = bot.contest_sweep(NOW)
+check("11g an excluded account never takes a place", paid == 3, paid)
+check("11h the excluded account is paid nothing",
+      all(v["user_id"] != "u1" for v in AWARDED.values()), AWARDED)
+check("11i the next three real members are paid",
+      sorted(v["user_id"] for v in AWARDED.values()) == ["u2", "u3", "u4"], AWARDED)
+bot.CONTEST_EXCLUDED = _excluded
+AWARDED.clear()
+KV.pop("contest_done:" + week, None)
 
 # ------------------------------------------------------------ group protection
 GROUP = -1003937571296

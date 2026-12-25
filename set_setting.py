@@ -19,6 +19,8 @@ ALLOWED = {
     "autopost_enabled", "autopost_channel", "nudge_enabled",
     "referral_bonus", "referral_cap", "starter_points", "publish_cost",
     "react_chats",
+    "contest_enabled", "contest_weekday",
+    "contest_bonus_1", "contest_bonus_2", "contest_bonus_3",
 }
 
 

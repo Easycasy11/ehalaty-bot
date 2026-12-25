@@ -1,0 +1,39 @@
+name: rotation-append
+
+# Append posts to the end of the channel rotation in one transaction. Nothing is
+# removed or reordered and the index keeps pointing at the same entry. Report
+# only unless apply=1.
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "Message ids to append, comma separated, in order"
+        required: true
+      apply:
+        description: "0 = report only, 1 = write"
+        required: true
+        default: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  append:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: append
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          IDS: ${{ github.event.inputs.ids }}
+          APPLY: ${{ github.event.inputs.apply }}
+        run: python3 rotation_append.py

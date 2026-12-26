@@ -2118,6 +2118,12 @@ check("28ag and the first task approved inside it too, so a late approval never 
       "r.rewarded_at < %s" in _board_sql, _board_sql[:400])
 check("28ah both bounds get the same window, so the two can never drift apart",
       _board_params == (bot.CONTEST_START, bot.CONTEST_END, bot.CONTEST_END), _board_params)
+check("28al an invite signed up under the inviter's own name never counts",
+      "left join public.profiles ip on ip.id = r.invitee_id" in _board_sql
+      and "ip.display_name" in _board_sql, _board_sql[:600])
+check("28am the two names are compared with case and spacing normalised",
+      "regexp_replace(btrim(ip.display_name), '\\s+', ' ', 'g')" in _board_sql
+      and "= lower(regexp_replace(btrim(p.display_name)" in _board_sql, _board_sql[:900])
 check("28ai the rule the member reads names the last minute",
       "30/12 11:59" in bot.contest_rule_line(), bot.contest_rule_line())
 

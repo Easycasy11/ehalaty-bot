@@ -506,17 +506,24 @@ class PgStore:
         The place comes from the number of invites, then from who got there
         first, so two members on the same number never swap places between two
         reads of the same screen. Test accounts are left out before ranking, so
-        the places have no gaps."""
+        the places have no gaps. An invite whose invitee carries the inviter's own
+        display name (compared with case and spacing normalised) is left out too:
+        that is one person signing up a second account, not a real invite."""
         return self._all(
             "with c as ("
             "  select r.inviter_id as uid, count(*)::int as invites,"
             "         max(coalesce(r.rewarded_at, r.created_at)) as last_at"
             "    from public.referrals r"
             "    join public.profiles p on p.id = r.inviter_id"
+            "    left join public.profiles ip on ip.id = r.invitee_id"
             "   where r.created_at >= %s and r.created_at < %s"
             "     and r.rewarded_at is not null"
             "     and r.rewarded_at < %s"
             "     and not coalesce(p.is_test, false)"
+            "     and not ("
+            "       coalesce(lower(regexp_replace(btrim(ip.display_name), '\\s+', ' ', 'g')), '') <> ''"
+            "       and lower(regexp_replace(btrim(ip.display_name), '\\s+', ' ', 'g'))"
+            "           = lower(regexp_replace(btrim(p.display_name), '\\s+', ' ', 'g')))"
             "   group by 1),"
             " ranked as ("
             "  select uid, invites, last_at,"

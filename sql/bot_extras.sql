@@ -115,9 +115,12 @@ $fn$;
 -- ------------------------------------------------------------ contest ranking
 -- Points earned during the week, from the site's own ledger. Created only when the
 -- ledger has a timestamp to filter on; otherwise the bot falls back to total points.
--- The owner's own account (member code 1025) is left out of the ranking: its
--- 10,000,000 admin grant would otherwise win place one every week. It keeps its
--- points and simply never takes a place.
+-- Two things are left out of the ranking, and both stay out of it on purpose:
+--   * the owner's own account (member code 1025), whose 10,000,000 admin grant
+--     would otherwise win place one every week. It keeps its points and simply
+--     never takes a place;
+--   * the daily login bonus ('daily login bonus' in the ledger), which is a
+--     visit, not work, so it must never move the weekly ranking.
 do $do$
 declare
   v_has boolean;
@@ -139,6 +142,7 @@ begin
          where l.delta > 0 and l.created_at >= p_start and l.created_at < p_end
            and not exists (select 1 from public.profiles p
                             where p.id = l.user_id and p.member_code = 1025)
+           and coalesce(l.reason, '') <> 'daily login bonus'
          group by l.user_id
          order by earned desc, l.user_id
          limit greatest(1, least(coalesce(p_limit, 3), 50));

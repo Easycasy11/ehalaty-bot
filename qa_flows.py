@@ -254,6 +254,15 @@ def fake_call(method, **payload):
     return {"message_id": 1}
 
 
+# «مهام النهاردة» and the daily login bonus are not what these flows test, so
+# they answer "nothing to do today" and the screens below stay exactly as before.
+FakeStore.take_daily_bonus = lambda self, user_id, day, points=30: None
+FakeStore.daily_picks = lambda self, user_id, day: []
+FakeStore.save_daily_picks = lambda self, user_id, day, ids: list(ids)
+FakeStore.today_candidates = lambda self, user_id, day, limit=3: []
+FakeStore.first_task_notice_take = lambda self, user_id, claim_id=None: False
+FakeStore.first_task_pending = lambda self, limit=50: []
+
 bot.store = FakeStore()
 bot.limits = bot.store.limits()
 bot.call = fake_call

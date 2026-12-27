@@ -170,6 +170,12 @@ def sweep_forever():
                 log.info("weekly contest: %s bonus(es) paid", paid)
         except Exception:
             log.exception("weekly contest crashed")
+        try:
+            told = bot.first_task_sweep()
+            if told:
+                log.info("first task notice: %s member(s) told they can spend their points", told)
+        except Exception:
+            log.exception("first task sweep crashed")
         time.sleep(SWEEP_EVERY_MINUTES * 60)
 
 

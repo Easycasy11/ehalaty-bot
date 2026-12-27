@@ -25,6 +25,7 @@ on:
       - "sql/bot_starter_after_task.sql"
       - "sql/promo_seen.sql"
       - "sql/bot_channels_seen.sql"
+      - "sql/bot_daily.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -67,3 +68,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_starter_after_task.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/promo_seen.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_channels_seen.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_daily.sql

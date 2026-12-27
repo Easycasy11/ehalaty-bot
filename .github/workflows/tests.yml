@@ -26,5 +26,7 @@ jobs:
         run: python3 qa_flows.py
       - name: free extras
         run: python3 test_extras.py
+      - name: daily bonus, today's ads, first task notice
+        run: python3 test_daily.py
       - name: three languages
         run: python3 i18n_flows.py

@@ -307,6 +307,7 @@ def auto_approve_sweep():
                tr("⏰ <b>طلب اتوافق تلقائيًا على «%s»</b>\n\n"
                "عدّت %s ساعة من غير مراجعة، فاتوافق على إثبات العضو تلقائيًا "
                "واتخصم <b>%s نقطة</b> من المبلغ المحجوز.") % (title, hours, reward))
+        first_task_notice(row.get("claimant_id"), row.get("claim_id"))
     return len(rows or [])
 
 
@@ -626,6 +627,7 @@ def maybe_task_notice(chat_id, profile):
 def main_menu():
     return [
         [{"text": tr("⭐ TOP"), "callback_data": "top"}],
+        [{"text": tr("🎯 مهام النهاردة"), "callback_data": "today"}],
         [{"text": tr("🏆 ترتيب المسابقة"), "callback_data": "contest"}],
         [{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"},
          {"text": tr("👥 جروبات"), "callback_data": "list:group:0"},
@@ -787,11 +789,12 @@ def get_profile(chat_id, tg_user):
     try:
         profile = store.ensure_user(tg_user["id"], tg_user.get("username"), tg_user.get("first_name"))
         set_lang(profile.get("language"))
-        return profile
     except StoreError as exc:
         log.error("ensure_user failed: %s", exc)
         send(chat_id, tr("حصلت مشكلة في فتح حسابك. جرّب تاني بعد شوية."))
         return None
+    daily_bonus(chat_id, profile)
+    return profile
 
 
 def show_menu(chat_id, tg_user, message_id=None):
@@ -1664,6 +1667,7 @@ def review(chat_id, message_id, claim_id, tg_user, approve):
     notify(claim["claimant_id"],
            claim_accepted_text(title, reward),
            claim_accepted_keyboard())
+    first_task_notice(claim["claimant_id"], claim_id)
 
 
 def show_my_claims(chat_id, message_id, tg_user):
@@ -2729,6 +2733,175 @@ def normalise_digits(text):
 
 def today_key():
     return local_now().date().isoformat()
+
+
+# --------------------------------------- «مهام النهاردة» + the daily login bonus
+# Three ads a day, the same three for the whole Cairo day, and 30 points for the
+# first visit of the day. Both are stored per member and per day, so the cards
+# stay put and the points can never be paid twice.
+DAILY_BONUS = 30
+TODAY_LIMIT = 3
+BONUS_SEEN = set()
+
+
+def daily_bonus(chat_id, profile):
+    """The 30 points of the member's first visit of the Cairo day.
+
+    The database row (member + day) is the guard: a second tap, a retried update
+    or a second worker finds the row and pays nothing. A failure here must never
+    break the screen the member just opened.
+    """
+    if not profile or not profile.get("id"):
+        return 0
+    day = today_key()
+    key = (profile["id"], day)
+    if key in BONUS_SEEN:
+        return 0
+    try:
+        balance = store.take_daily_bonus(profile["id"], day, DAILY_BONUS)
+    except StoreError as exc:
+        log.error("daily bonus failed: %s", exc)
+        return 0
+    except Exception:
+        log.exception("daily bonus crashed")
+        return 0
+    BONUS_SEEN.add(key)
+    if balance is None:
+        return 0
+    if isinstance(profile, dict):
+        profile["points"] = balance   # the screen that follows shows the new balance
+    send(chat_id, tr("🎁 مكافأة الدخول النهاردة: <b>%s نقطة</b>\nرصيدك بقى <b>%s</b> نقطة.")
+         % (_num(DAILY_BONUS), _num(balance)))
+    return DAILY_BONUS
+
+
+def today_head():
+    return tr("🎯 <b>مهام النهاردة</b>\n\n٣ مهام مختارين ليك النهاردة، وبيتغيروا بعد نص الليل.")
+
+
+def today_picks(profile):
+    """The day's three ads for this member: decided once, then reused all day.
+
+    The first open of the day stores the three, so a new ad arriving at noon or
+    one filling up cannot shuffle the list under the member, and a worker
+    restart does not re-pick either.
+    """
+    user_id = profile["id"]
+    day = today_key()
+    try:
+        saved = store.daily_picks(user_id, day)
+    except StoreError as exc:
+        log.error("daily picks failed: %s", exc)
+        saved = []
+    if saved:
+        return saved
+    try:
+        rows = store.today_candidates(user_id, day, TODAY_LIMIT)
+        ids = [row["id"] for row in rows or []]
+        if ids:
+            saved = store.save_daily_picks(user_id, day, ids) or ids
+    except StoreError as exc:
+        log.error("today candidates failed: %s", exc)
+        return []
+    return saved
+
+
+def today_rows(profile, listing_ids):
+    """The stored picks, minus any that stopped being doable for this member."""
+    out = []
+    for listing_id in listing_ids:
+        try:
+            row = store.listing(listing_id)
+        except StoreError:
+            row = None
+        if not row or row.get("status") != "active":
+            continue
+        left, _total = slots_left(row)
+        if left <= 0 or row.get("owner_id") == profile["id"]:
+            continue
+        try:
+            if store.has_claim(profile["id"], listing_id):
+                continue
+        except StoreError:
+            continue
+        out.append(row)
+    return out
+
+
+def today_text(rows, me=None):
+    head = today_head()
+    if not rows:
+        return head + "\n\n" + tr("مفيش مهام متاحة ليك دلوقتي. بص على «كل الإعلانات»، أو استنى مهام بكرة.")
+    cards = ("\n" + CARD_RULE + "\n").join(listing_block(row, i, me) for i, row in enumerate(rows))
+    text = head + "\n\n" + cards
+    if len(rows) < TODAY_LIMIT:
+        text += "\n\n" + tr("النهاردة عدد المهام المتاحة ليك %s بس.") % _num(len(rows))
+    return text
+
+
+def show_today(chat_id, message_id, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    rows = today_rows(profile, today_picks(profile))
+    kb = [[listing_button(row, profile["id"])] for row in rows]
+    kb.append([{"text": tr("📣 كل الإعلانات"), "callback_data": "list:channel:0"}])
+    kb.append(back_row())
+    text = today_text(rows, profile["id"])
+    if message_id:
+        edit(chat_id, message_id, text, kb)
+    else:
+        send(chat_id, text, kb)
+
+
+def first_task_text(balance):
+    return tr("🎉 <b>أول مهمة ليك اتنفذت</b>\n\nبقى عندك <b>%s نقطة</b>. تقدر تصرفها على "
+              "إعلانك انت: انشر قناتك أو جروبك أو بوتك، والأعضاء التانيين يعملوا المهمة.") % _num(balance)
+
+
+def first_task_keyboard():
+    return [[{"text": tr("➕ اعمل إعلانك"), "callback_data": "new"}],
+            [{"text": tr("💰 رصيدي"), "callback_data": "balance"}]]
+
+
+def first_task_notice(user_id, claim_id=None):
+    """One message per member, the first time a claim of theirs is approved.
+
+    The database row is the guard, so the owner's approval, the auto-approval
+    sweep and the website itself can never send it twice.
+    """
+    if not user_id:
+        return False
+    try:
+        first = store.first_task_notice_take(user_id, claim_id)
+    except StoreError as exc:
+        log.error("first task notice failed: %s", exc)
+        return False
+    except Exception:
+        log.exception("first task notice crashed")
+        return False
+    if not first:
+        return False
+    try:
+        balance = (store.profile(user_id) or {}).get("points") or 0
+    except StoreError:
+        balance = 0
+    notify(user_id, first_task_text(balance), first_task_keyboard())
+    return True
+
+
+def first_task_sweep(limit=50):
+    """Approvals the website made without the bot seeing them."""
+    try:
+        rows = store.first_task_pending(limit=limit)
+    except StoreError as exc:
+        log.error("first task sweep failed: %s", exc)
+        return 0
+    told = 0
+    for row in rows or []:
+        if first_task_notice(row.get("user_id"), row.get("claim_id")):
+            told += 1
+    return told
 
 
 def fetch_ayah(ref):
@@ -4493,6 +4666,10 @@ def on_callback(cb):
     if head == "buy":
         answer_cb(cb_id)
         send_stars_invoice(chat_id, tg_user, parts[1] if len(parts) > 1 else "")
+        return
+    if data == "today":
+        answer_cb(cb_id)
+        show_today(chat_id, message_id, tg_user)
         return
     if data == "top":
         answer_cb(cb_id)

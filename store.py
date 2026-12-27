@@ -6,6 +6,7 @@ rules go through small SQL functions that take an explicit user id, so the
 economics stay in one place (the database).
 """
 import datetime
+import hashlib
 import json
 import os
 import secrets
@@ -15,6 +16,11 @@ import requests
 
 class StoreError(RuntimeError):
     pass
+
+
+def day_key(day):
+    """A Cairo day as the date the database stores ('2026-12-26')."""
+    return day.isoformat() if hasattr(day, "isoformat") else str(day)
 
 
 class Store:
@@ -465,6 +471,60 @@ class Store:
     def award_week(self, week, place, user_id, amount):
         return bool(self._rpc("bot_award_week", {"p_week": week, "p_place": int(place),
                                                  "p_user": user_id, "p_amount": int(amount)}))
+
+    # ---------- the daily login bonus and «مهام النهاردة» ----------
+    def take_daily_bonus(self, user_id, day, points=30):
+        """The day's bonus, or None when this member was already paid today."""
+        return self._rpc("bot_daily_bonus", {"p_user": user_id, "p_day": day_key(day),
+                                              "p_points": int(points)})
+
+    def daily_picks(self, user_id, day):
+        rows = self._select("bot_daily_picks", {"user_id": "eq.%s" % user_id,
+                                                "pick_date": "eq.%s" % day_key(day),
+                                                "select": "listing_ids", "limit": "1"})
+        return [str(i) for i in (rows[0].get("listing_ids") or [])] if rows else []
+
+    def save_daily_picks(self, user_id, day, listing_ids):
+        """Store the day's picks once; whatever is stored first is the day's list."""
+        if self.daily_picks(user_id, day):
+            return self.daily_picks(user_id, day)
+        try:
+            self._request("POST", "/rest/v1/bot_daily_picks",
+                          json={"user_id": user_id, "pick_date": day_key(day),
+                                "listing_ids": list(listing_ids)})
+        except StoreError:
+            pass  # another worker stored the day's picks first; theirs win
+        return self.daily_picks(user_id, day)
+
+    def today_candidates(self, user_id, day, limit=3):
+        """The ads this member can still do today, in the day's own fixed order.
+
+        REST has no md5 ordering, so the order is computed here with the same
+        seed the database uses: the member and the day."""
+        rows = self._select("listings", {
+            "status": "eq.active", "owner_id": "neq.%s" % user_id, "limit": "200",
+            "select": "id,title,type,telegram_ref,required_action,reward_points,is_pinned,"
+                      "is_permanent,status,owner_id,slots_total,slots_taken,held_points"})
+        seed = "%s:%s" % (day_key(day), user_id)
+        usable = []
+        for row in rows or []:
+            if int(row.get("slots_taken") or 0) >= int(row.get("slots_total") or 1):
+                continue
+            if int(row.get("held_points") or 0) < int(row.get("reward_points") or 0):
+                continue
+            if self.has_claim(user_id, row["id"]):
+                continue
+            usable.append(row)
+        usable.sort(key=lambda row: hashlib.md5(("%s:%s" % (row["id"], seed)).encode()).hexdigest())
+        return usable[:int(limit)]
+
+    # ---------- the first approved claim ----------
+    def first_task_notice_take(self, user_id, claim_id=None):
+        """True only the first time: the row is the guard for the one message."""
+        return bool(self._rpc("bot_first_task_take", {"p_user": user_id, "p_claim": claim_id}))
+
+    def first_task_pending(self, limit=50):
+        return self._rpc("bot_first_task_pending", {"p_limit": int(limit)}) or []
 
     # ---------- TOP: partner channels ----------
     TOP_FIELDS = "id,title,handle,link,description,sort_order,hidden"

@@ -812,3 +812,23 @@ EN = {
     '📣 القناة':
         "📣 The channel",
 }
+
+# «مهام النهاردة», the daily login bonus and the first-task message
+EN.update({
+    "🎯 مهام النهاردة":
+        "🎯 Today's tasks",
+    "🎯 <b>مهام النهاردة</b>\n\n٣ مهام مختارين ليك النهاردة، وبيتغيروا بعد نص الليل.":
+        "🎯 <b>Today's tasks</b>\n\nThree tasks picked for you today. They change after midnight.",
+    "مفيش مهام متاحة ليك دلوقتي. بص على «كل الإعلانات»، أو استنى مهام بكرة.":
+        "No tasks are open for you right now. Look at all the ads, or wait for tomorrow's tasks.",
+    "النهاردة عدد المهام المتاحة ليك %s بس.":
+        "Only %s tasks are open for you today.",
+    "📣 كل الإعلانات":
+        "📣 All ads",
+    "🎁 مكافأة الدخول النهاردة: <b>%s نقطة</b>\nرصيدك بقى <b>%s</b> نقطة.":
+        "🎁 Today's login bonus: <b>%s points</b>\nYour balance is now <b>%s</b> points.",
+    "🎉 <b>أول مهمة ليك اتنفذت</b>\n\nبقى عندك <b>%s نقطة</b>. تقدر تصرفها على إعلانك انت: انشر قناتك أو جروبك أو بوتك، والأعضاء التانيين يعملوا المهمة.":
+        "🎉 <b>Your first task is done</b>\n\nYou now have <b>%s points</b>. You can spend them on your own ad: publish your channel, group or bot, and other members do the task.",
+    "➕ اعمل إعلانك":
+        "➕ Create your ad",
+})

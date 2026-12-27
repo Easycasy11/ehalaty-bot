@@ -548,6 +548,47 @@ class PgStore:
         return self._one("select * from public.bot_add_points(%s, %s, %s, %s)",
                          (user_id, amount, reason, kind))
 
+    # ---------- the daily login bonus and «مهام النهاردة» ----------
+    def take_daily_bonus(self, user_id, day, points=30):
+        """The day's bonus, or None when this member was already paid today.
+
+        The database row (member + Cairo day) is the guard, so two taps, a retried
+        update or two workers can never credit it twice."""
+        row = self._one("select public.bot_daily_bonus(%s, %s, %s) as points",
+                        (user_id, day, int(points)))
+        return None if not row else row["points"]
+
+    def daily_picks(self, user_id, day):
+        row = self._one("select listing_ids from public.bot_daily_picks"
+                        " where user_id = %s and pick_date = %s", (user_id, day))
+        return [str(i) for i in (row["listing_ids"] or [])] if row else []
+
+    def save_daily_picks(self, user_id, day, listing_ids):
+        """Store the day's picks once; a second call keeps what is already there."""
+        self._exec("insert into public.bot_daily_picks (user_id, pick_date, listing_ids)"
+                   " values (%s, %s, %s::uuid[]) on conflict (user_id, pick_date) do nothing",
+                   (user_id, day, list(listing_ids)))
+        return self.daily_picks(user_id, day)
+
+    def today_candidates(self, user_id, day, limit=3):
+        """The ads this member can still do today, in the day's own fixed order."""
+        return self._all(
+            "select l.id, l.title, l.type, l.telegram_ref, l.required_action, l.reward_points,"
+            " l.is_pinned, l.is_permanent, l.status, l.owner_id, l.slots_total, l.slots_taken"
+            " from public.bot_today_candidates(%s, %s, %s) with ordinality as c(id, n)"
+            " join public.listings l on l.id = c.id order by c.n",
+            (user_id, day, int(limit)))
+
+    # ---------- the first approved claim ----------
+    def first_task_notice_take(self, user_id, claim_id=None):
+        """True only the first time: the row is the guard for the one message."""
+        row = self._one("select public.bot_first_task_take(%s, %s) as ok", (user_id, claim_id))
+        return bool(row and row["ok"])
+
+    def first_task_pending(self, limit=50):
+        return self._all("select user_id, claim_id from public.bot_first_task_pending(%s)",
+                         (int(limit),))
+
     # ---------- members whose Telegram blocked the bot ----------
     def mark_notify_off(self, user_id):
         self._exec("insert into public.bot_notify_off (user_id, blocked_at) values (%s, now())"

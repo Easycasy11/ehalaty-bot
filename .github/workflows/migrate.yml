@@ -27,6 +27,7 @@ on:
       - "sql/bot_channels_seen.sql"
       - "sql/bot_daily.sql"
       - "sql/bot_webapp.sql"
+      - "sql/hold_cover.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -72,3 +73,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_daily.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp_actions.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/hold_cover.sql

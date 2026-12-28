@@ -71,7 +71,8 @@ class FakeStore:
         POINTS[user_id] -= 10 + reward * slots
         row = {"id": "l9", "title": title, "type": kind, "telegram_ref": ref, "required_action": action,
                "reward_points": reward, "status": "active", "owner_id": user_id,
-               "held_points": reward * slots, "slots_total": slots, "slots_taken": 0,
+               "held_points": reward * slots, "paid_points": reward * slots,
+               "slots_total": slots, "slots_taken": 0,
                "is_permanent": False, "is_pinned": False}
         self.listings.append(row)
         return [dict(row)]
@@ -94,7 +95,8 @@ class FakeStore:
 
     def delete_listing(self, listing_id, actor_id):
         row = self.listing(listing_id)
-        POINTS[actor_id] += row.get("held_points") or 0
+        # only what the owner paid: a raised hold is partly the platform's cover
+        POINTS[actor_id] += min(row.get("held_points") or 0, row.get("paid_points", row.get("held_points") or 0))
         self.listings = [r for r in self.listings if r["id"] != listing_id]
         return True
 

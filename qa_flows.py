@@ -82,6 +82,7 @@ class FakeStore:
                "required_action": action, "reward_points": reward, "status": "active",
                "owner_id": user_id, "held_points": reward * slots, "slots_total": slots,
                "slots_taken": 0, "is_permanent": False, "is_pinned": False, "note": None}
+        row["paid_points"] = reward * slots   # what the owner really paid into the hold
         LISTINGS.append(row)
         return [dict(row)]
 
@@ -96,14 +97,17 @@ class FakeStore:
         for r in LISTINGS:
             if r["id"] == listing_id:
                 if status == "paused" and r["status"] == "active":
-                    POINTS[actor_id] += r["held_points"]
+                    # only what the owner paid: the rest of the hold is the platform's cover
+                    POINTS[actor_id] += min(r["held_points"], r.get("paid_points", r["held_points"]))
                     r["held_points"] = 0
+                    r["paid_points"] = 0
                 if status == "active" and r["status"] == "paused":
                     need = (r["slots_total"] - r["slots_taken"]) * r["reward_points"]
                     if POINTS[actor_id] < need:
                         raise bot.StoreError("not enough points")
                     POINTS[actor_id] -= need
                     r["held_points"] = need
+                    r["paid_points"] = need
                 r["status"] = status
                 return dict(r)
         raise bot.StoreError("listing not found")
@@ -113,7 +117,7 @@ class FakeStore:
             if r["id"] == listing_id:
                 if r["slots_taken"] >= r["slots_total"]:
                     raise bot.StoreError("listing already paid")
-                POINTS[actor_id] += r["held_points"]
+                POINTS[actor_id] += min(r["held_points"], r.get("paid_points", r["held_points"]))
                 LISTINGS.remove(r)
                 return True
         raise bot.StoreError("listing not found")
@@ -486,6 +490,47 @@ def run():
     check("6e resuming without enough points says exactly how many are needed",
           "300" in t and "نقطة" in t
           and [r for r in LISTINGS if r["id"] == "lpause1"][0]["status"] == "paused", t[:200])
+
+    # ------------------- the platform's cover is not the owner's points
+    # The 16/12 free raise (sql/bot_economy_raise_all.sql) and topup_hold.py lift a
+    # listing's held_points without charging anybody. Pausing or deleting such an ad
+    # must hand back only what the owner paid, or the cover comes back as real points.
+    LISTINGS.append({"id": "lcover1", "title": "قناة مغطاة", "type": "channel",
+                     "telegram_ref": "@cover1", "required_action": "اشترك",
+                     "reward_points": 1000, "status": "active", "owner_id": "u900001",
+                     "held_points": 1000, "paid_points": 1000, "slots_total": 1000,
+                     "slots_taken": 0, "is_permanent": False, "is_pinned": False, "note": None})
+    for _r in LISTINGS:  # what the raise did: hold lifted, nobody charged
+        if _r["id"] == "lcover1":
+            _r["held_points"] = 1000 * 1000
+    POINTS["u900001"] = 0
+    t = cb("mtoggle:lcover1", NEW)
+    _row = [r for r in LISTINGS if r["id"] == "lcover1"][0]
+    check("6f pausing an ad whose hold the platform raised returns only what the owner paid",
+          POINTS["u900001"] == 1000 and _row["held_points"] == 0 and _row["status"] == "paused",
+          "balance=%s held=%s status=%s" % (POINTS["u900001"], _row["held_points"], _row["status"]))
+
+    LISTINGS.append({"id": "lcover2", "title": "قناة مغطاة 2", "type": "channel",
+                     "telegram_ref": "@cover2", "required_action": "اشترك",
+                     "reward_points": 500, "status": "active", "owner_id": "u900001",
+                     "held_points": 500, "paid_points": 500, "slots_total": 500,
+                     "slots_taken": 0, "is_permanent": False, "is_pinned": False, "note": None})
+    for _r in LISTINGS:  # topup_hold.py lifted this one
+        if _r["id"] == "lcover2":
+            _r["held_points"] = 500 * 1000
+    POINTS["u900001"] = 0
+    bot.store.delete_listing("lcover2", "u900001")
+    check("6g deleting such an ad also returns only what the owner paid",
+          POINTS["u900001"] == 500 and not [r for r in LISTINGS if r["id"] == "lcover2"],
+          "balance=%s" % POINTS["u900001"])
+
+    # a listing the owner paid in full still comes back in full
+    POINTS["u900001"] = 5000
+    _full = bot.store.create_listing("u900001", "channel", "قناة مدفوعة", "@full1", "اشترك", 500, 4)[0]
+    POINTS["u900001"] = 0
+    bot.store.set_listing_status(_full["id"], "u900001", "paused")
+    check("6h an ad paid in full still refunds in full",
+          POINTS["u900001"] == 2000, "balance=%s" % POINTS["u900001"])
 
     # ------------------------------------------------- keyboard shapes
     # Telegram answers 400 "expected an Array of InlineKeyboardButton" to a flat

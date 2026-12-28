@@ -16,6 +16,7 @@ declare
   v_active integer;
   v_need integer;
   v_bal integer;
+  v_paid integer;
 begin
   select * into v_row from public.listings where id = p_id for update;
   if not found then raise exception 'listing not found' using errcode = 'P0001'; end if;
@@ -31,9 +32,13 @@ begin
   end if;
 
   if p_status = 'paused' and v_row.status = 'active' and v_row.held_points > 0 then
-    update public.profiles set points = points + v_row.held_points, updated_at = now() where id = auth.uid();
-    insert into public.points_ledger (user_id, delta, reason, kind, listing_id)
-    values (auth.uid(), v_row.held_points, 'hold refunded (paused)', 'refund', p_id);
+    -- only what the owner paid: the rest of the hold is the platform's cover (sql/hold_cover.sql)
+    v_paid := least(v_row.held_points, public.listing_paid_points(p_id));
+    if v_paid > 0 then
+      update public.profiles set points = points + v_paid, updated_at = now() where id = auth.uid();
+      insert into public.points_ledger (user_id, delta, reason, kind, listing_id)
+      values (auth.uid(), v_paid, 'hold refunded (paused)', 'refund', p_id);
+    end if;
     update public.listings set held_points = 0 where id = p_id;
   end if;
 
@@ -56,7 +61,9 @@ end; $function$;
 create or replace function public.delete_listing(p_id uuid) returns void
 language plpgsql security definer set search_path to 'public'
 as $function$
-declare v_row public.listings;
+declare
+  v_row public.listings;
+  v_paid integer;
 begin
   select * into v_row from public.listings where id = p_id for update;
   if not found then raise exception 'listing not found' using errcode = 'P0001'; end if;
@@ -69,9 +76,13 @@ begin
     raise exception 'listing already paid' using errcode = 'P0001';
   end if;
   if v_row.held_points > 0 then
-    update public.profiles set points = points + v_row.held_points, updated_at = now() where id = auth.uid();
-    insert into public.points_ledger (user_id, delta, reason, kind, listing_id)
-    values (auth.uid(), v_row.held_points, 'hold refunded', 'refund', p_id);
+    -- only what the owner paid: the rest of the hold is the platform's cover (sql/hold_cover.sql)
+    v_paid := least(v_row.held_points, public.listing_paid_points(p_id));
+    if v_paid > 0 then
+      update public.profiles set points = points + v_paid, updated_at = now() where id = auth.uid();
+      insert into public.points_ledger (user_id, delta, reason, kind, listing_id)
+      values (auth.uid(), v_paid, 'hold refunded', 'refund', p_id);
+    end if;
   end if;
   delete from public.listings where id = p_id;
 end; $function$;

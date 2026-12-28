@@ -322,6 +322,30 @@ def run():
     t = cb("gate:check", NEW)
     check("1d menu once subscribed to both", "أهلاً بيك" in t or "اختار" in t, t[:80])
 
+    # ------------------------------------------------- the app's proof deep link
+    # The app cannot photograph a channel, so its «ابعت الإثبات» button opens the
+    # bot on that listing. The link must land on the proof step, and it must never
+    # be mistaken for a referral code.
+    _real_listing = bot.store.listing
+    _real_has_claim = bot.store.has_claim
+    bot.store.attribute_referral = lambda *a, **k: "ok"
+    bot.store.listing = lambda lid: {"id": lid, "owner_id": "u-somebody-else",
+                                     "status": "active", "reward_points": 1000,
+                                     "slots_total": 10, "slots_taken": 0}
+    bot.store.has_claim = lambda uid, lid: False
+    t = msg("/start claim_2c4a1f0e-0000-4000-8000-000000000001", NEW)
+    check("1f a claim link from the app asks for the proof straight away",
+          "ابعت الإثبات" in t, t[:200])
+    check("1g and the next message is taken as that listing's proof",
+          bot.SESSIONS.get(NEW["id"], {}).get("step") == "proof"
+          and bot.SESSIONS.get(NEW["id"], {}).get("listing_id") == "2c4a1f0e-0000-4000-8000-000000000001",
+          bot.SESSIONS.get(NEW["id"]))
+    bot.store.listing = _real_listing
+    bot.store.has_claim = _real_has_claim
+    t = msg("/start claim_not-a-uuid", NEW)
+    check("1h a broken claim link says the ad is gone instead of failing",
+          "مش موجود" in t, t[:160])
+
     # a channel the bot is not an admin in must never lock anyone out
     MEMBERSHIP["@testchannel2"] = None
     MEMBERSHIP["@testchannel"] = "member"

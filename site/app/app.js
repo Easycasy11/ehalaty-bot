@@ -40,6 +40,9 @@ const refHref = (ref) => {
   if (!v) return BOT_URL;
   return /^https?:\/\//i.test(v) ? v : "https://t.me/" + v.replace(/^@/, "");
 };
+// The app cannot take a photo of a channel, so the proof is sent where the bot
+// already handles photos: one tap opens the bot on this listing and asks for it.
+const claimLink = (id) => `${BOT_URL}?start=claim_${encodeURIComponent(String(id || ""))}`;
 const when = (iso) => {
   try {
     const d = new Date(iso);
@@ -207,7 +210,10 @@ function adCard(a) {
     ? '<span class="mine">إعلانك — مش هتقدر تستلم مكافأته</span>'
     : a.claimed
       ? '<span class="mine">مستلم قبل كده</span>'
-      : `<a class="open" href="${esc(refHref(a.ref))}" target="_blank" rel="noopener">افتح</a>`;
+      : `<div class="cbtns">
+           <a class="open" href="${esc(refHref(a.ref))}" target="_blank" rel="noopener">افتح</a>
+           <a class="proof-btn" href="${esc(claimLink(a.id))}" target="_blank" rel="noopener">ابعت الإثبات</a>
+         </div>`;
   return `
     <article class="card ad">
       <div class="t">

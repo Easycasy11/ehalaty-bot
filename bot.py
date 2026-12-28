@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import time
+import uuid
 
 import requests
 from urllib.parse import quote
@@ -1156,9 +1157,14 @@ def show_invite(chat_id, message_id, tg_user):
 
 
 def handle_start(chat_id, tg_user, text):
-    """`/start` and `/start <code>`: the payload is a referral code."""
+    """`/start`, `/start <code>` and `/start claim_<listing>`.
+
+    The app links a member straight here with `claim_<listing>` so the proof can be
+    sent in two taps instead of hunting for the listing in the bot's lists. Any
+    other payload is a referral code."""
     parts = text.split(maxsplit=1)
     payload = parts[1].strip() if len(parts) > 1 else ""
+    claim_listing = payload[6:].strip() if payload.startswith("claim_") else ""
     try:
         is_new = store.linked_profile(tg_user["id"]) is None
     except StoreError:
@@ -1166,7 +1172,7 @@ def handle_start(chat_id, tg_user, text):
     profile = get_profile(chat_id, tg_user)
     if not profile:
         return
-    if payload and is_new:
+    if payload and is_new and not claim_listing:
         code = re.sub(r"[^A-Za-z0-9]", "", payload)[:16].upper()
         try:
             status = store.attribute_referral(profile["id"], code)
@@ -1180,6 +1186,9 @@ def handle_start(chat_id, tg_user, text):
         return
     if gate_blocks(chat_id, tg_user, fresh=True):
         return
+    if claim_listing:
+        claim_from_app(chat_id, tg_user, claim_listing)
+        return
     maybe_task_notice(chat_id, profile)
     show_menu(chat_id, tg_user)
 
@@ -1187,6 +1196,26 @@ def handle_start(chat_id, tg_user, text):
 # ---------------------------------------------------------------- reward loop
 def start_claim(chat_id, message_id, listing_id, tg_user):
     """The member pressed «تم»: ask for the proof."""
+    _claim_prompt(chat_id, tg_user, listing_id, message_id)
+
+
+def claim_from_app(chat_id, tg_user, listing_id):
+    """The member came from the app's «ابعت الإثبات» button.
+
+    Same checks and the same words as the button inside the bot, so a member who
+    arrives either way is asked for the proof exactly once and in the same way."""
+    try:
+        uuid.UUID(str(listing_id))
+    except (ValueError, TypeError):
+        send(chat_id, tr("الإعلان ده مش موجود خلاص."), [back_row()] + [webapp_row()])
+        return
+    _claim_prompt(chat_id, tg_user, str(listing_id), None)
+
+
+def _claim_prompt(chat_id, tg_user, listing_id, message_id=None):
+    """Ask for the proof, either on the message the member tapped or on a new one."""
+    say = (lambda text, kb=None: edit(chat_id, message_id, text, kb)) if message_id \
+        else (lambda text, kb=None: send(chat_id, text, kb))
     profile = get_profile(chat_id, tg_user)
     if not profile:
         return
@@ -1195,16 +1224,16 @@ def start_claim(chat_id, message_id, listing_id, tg_user):
     except StoreError:
         row = None
     if not row:
-        edit(chat_id, message_id, tr("الإعلان ده مش موجود خلاص."), [back_row()])
+        say(tr("الإعلان ده مش موجود خلاص."), [back_row()])
         return
     if row.get("owner_id") == profile["id"]:
-        edit(chat_id, message_id, tr("ده إعلانك انت."), [back_row()])
+        say(tr("ده إعلانك انت."), [back_row()])
         return
     if row.get("status") != "active":
-        edit(chat_id, message_id, tr("الإعلان ده %s دلوقتي.") % STATUS_LABEL.get(row.get("status"), ""), [back_row()])
+        say(tr("الإعلان ده %s دلوقتي.") % STATUS_LABEL.get(row.get("status"), ""), [back_row()])
         return
     if store.has_claim(profile["id"], listing_id):
-        edit(chat_id, message_id, tr("انت بعت إثبات على الإعلان ده قبل كده."), [back_row()])
+        say(tr("انت بعت إثبات على الإعلان ده قبل كده."), [back_row()])
         return
     SESSIONS[chat_id] = {"step": "proof", "listing_id": listing_id}
     send(chat_id,
@@ -1270,7 +1299,7 @@ def claim_received_text():
 
 
 def claim_received_keyboard():
-    return [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}], back_row()]
+    return [[{"text": tr("💰 رصيدي"), "callback_data": "balance"}], webapp_row(), back_row()]
 
 
 def claim_accepted_text(title, reward):

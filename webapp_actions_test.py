@@ -17,9 +17,11 @@ import psycopg2
 import psycopg2.extras
 
 FAILS = []
+CHECKED = [0]
 
 
 def check(name, ok, detail=""):
+    CHECKED[0] += 1
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "   <<< " + str(detail)[:300]))
     if not ok:
         FAILS.append(name)
@@ -56,11 +58,12 @@ def main():
         return row
 
     # Leftovers from an earlier failed run of this same test.
-    cur.execute("delete from public.claims where listing_id in (select id from public.listings"
-                " where title = 'إعلان اختبار التطبيق')")
-    cur.execute("delete from public.points_ledger where listing_id in (select id from public.listings"
-                " where title = 'إعلان اختبار التطبيق')")
-    cur.execute("delete from public.listings where title = 'إعلان اختبار التطبيق'")
+    leftovers = ("select id from public.listings where owner_id in"
+                 " (select id from public.profiles where coalesce(is_test, false))"
+                 " and title like 'إعلان اختبار%'")
+    cur.execute("delete from public.claims where listing_id in (" + leftovers + ")")
+    cur.execute("delete from public.points_ledger where listing_id in (" + leftovers + ")")
+    cur.execute("delete from public.listings where id in (" + leftovers + ")")
 
     owner = profile(owner_code)
     other = profile(other_code)
@@ -158,6 +161,52 @@ def main():
     again = cur.fetchone()["out"]
     check("the same claim cannot be paid twice", again.get("ok") is False, again)
 
+    # ---- the platform's cover never comes back as the owner's points
+    # The 16/12 free raise (sql/bot_economy_raise_all.sql) and topup_hold.py lift a
+    # listing's hold without charging anybody. Pausing or deleting such an ad must
+    # return only what the owner paid, or the cover turns into spendable points.
+    cover = 5000000
+    made_ids = [listing_id]
+    extra = 2 * (int(s["fee"] or 10) + reward * slots) + 1000
+    cur.execute("update public.profiles set points = points + %s where id = %s", (extra, owner["id"]))
+    cur.execute("insert into public.points_ledger (user_id, delta, reason, kind)"
+                " values (%s, %s, 'test top-up for the hold-cover check', 'grant')", (owner["id"], extra))
+
+    def publish(title):
+        cur.execute("select public.bot_webapp_create_ad(%s, 'bot', %s, %s, %s, %s, %s) as out",
+                    (owner_token, title, "https://t.me/ehalaty_selftest_bot",
+                     "انضم للبوت وابعت سكرين شوت", reward, slots))
+        out = cur.fetchone()["out"]
+        if not out.get("ok"):
+            raise SystemExit("could not publish %s: %s" % (title, out))
+        made_ids.append(out["id"])
+        return out["id"]
+
+    def balance():
+        cur.execute("select points from public.profiles where id = %s", (owner["id"],))
+        return cur.fetchone()["points"]
+
+    covered_id = publish("إعلان اختبار الغطاء")
+    cur.execute("update public.listings set held_points = held_points + %s where id = %s", (cover, covered_id))
+    before = balance()
+    cur.execute("select status::text as status, held_points from public.bot_set_listing_status(%s, %s, 'paused')",
+                (covered_id, owner["id"]))
+    paused_row = cur.fetchone()
+    gained = balance() - before
+    check("pausing an ad whose hold the platform raised returns only what the owner paid",
+          gained == reward * slots and paused_row["held_points"] == 0,
+          "gained %s, expected %s, row %s" % (gained, reward * slots, paused_row))
+
+    deleted_id = publish("إعلان اختبار الغطاء 2")
+    cur.execute("update public.listings set held_points = held_points + %s where id = %s", (cover, deleted_id))
+    before = balance()
+    cur.execute("select public.bot_delete_listing(%s, %s)", (deleted_id, owner["id"]))
+    gained = balance() - before
+    cur.execute("select count(*) as n from public.listings where id = %s", (deleted_id,))
+    gone = cur.fetchone()["n"] == 0
+    check("deleting such an ad also returns only what the owner paid",
+          gained == reward * slots and gone, "gained %s, expected %s, gone %s" % (gained, reward * slots, gone))
+
     if os.environ.get("KEEP") == "1":
         third = profile(other_code + 1)
         cur.execute("select (public.bot_create_claim(%s, %s, %s)).id as id",
@@ -167,10 +216,16 @@ def main():
         # the owner's panel, then a later run with KEEP=0 clears it.
         cur.execute("update public.listings set status = 'paused' where id = %s", (listing_id,))
         print("KEEP=1: left listing %s paused with claim %s for a screenshot" % (listing_id, claim_id))
-        print("\n%d checks, %d failed" % (len(FAILS) + 7, len(FAILS)))
+        print("\n%d checks, %d failed" % (CHECKED[0], len(FAILS)))
         return
 
     # ---- clean up everything this test made
+    for lid in made_ids:
+        cur.execute("delete from public.claims where listing_id = %s", (lid,))
+        cur.execute("delete from public.points_ledger where listing_id = %s", (lid,))
+        cur.execute("delete from public.listings where id = %s", (lid,))
+    cur.execute("delete from public.points_ledger where user_id = %s and reason = 'test top-up for the hold-cover check'"
+                " and created_at > now() - interval '20 minutes'", (owner["id"],))
     cur.execute("delete from public.claims where listing_id = %s", (listing_id,))
     cur.execute("delete from public.points_ledger where listing_id = %s", (listing_id,))
     cur.execute("delete from public.points_ledger where user_id = %s and reason in"
@@ -184,7 +239,7 @@ def main():
     cur.execute("delete from public.bot_app_sessions where token in (%s, %s)", (owner_token, other_token))
     print("cleaned up: the listing, the claim, the test ledger rows and both sessions")
 
-    print("\n%d checks, %d failed" % (len(FAILS) + 7, len(FAILS)))
+    print("\n%d checks, %d failed" % (CHECKED[0], len(FAILS)))
     if FAILS:
         print("failed:", FAILS)
         raise SystemExit(1)

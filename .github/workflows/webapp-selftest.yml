@@ -113,10 +113,30 @@ jobs:
                 "| packs:", len(data.get("packs") or []))
           print("contest window:", data.get("contest_window"))
 
-          try:
-              cur.execute("select public.bot_webapp_auth(%s) as out",
-                          (init_data.replace("&hash=", "&hash=0"),))
-              print("PROBLEM: a tampered signature was accepted")
-          except Exception as exc:
-              print("a tampered signature is refused:", str(exc).strip().splitlines()[0])
+          # The door now answers with data instead of raising, so a refusal is
+          # ok:false with an error code.
+          cur.execute("select public.bot_webapp_auth(%s) as out",
+                      (init_data.replace("&hash=", "&hash=0"),))
+          bad = cur.fetchone()["out"]
+          if bad.get("ok") is not False or bad.get("error") != "bad_signature":
+              print("PROBLEM: a tampered signature was not refused:", bad)
+          else:
+              print("a tampered signature is refused:", bad.get("error"))
+
+          # A client that also sends Telegram's newer `signature` field must still
+          # get in, whichever reading of the check string the client used.
+          for label, include_sig in (("hash without signature", False),
+                                     ("hash with signature", True)):
+              pairs2 = dict(pairs)
+              pairs2["signature"] = "AbCdEf0123456789_-x"
+              keys = [k for k in sorted(pairs2) if not (include_sig is False and k == "signature")]
+              dcs2 = "\n".join("%s=%s" % (k, pairs2[k]) for k in keys)
+              digest2 = hmac.new(key, dcs2.encode(), hashlib.sha256).hexdigest()
+              data2 = urllib.parse.urlencode({**pairs2, "hash": digest2})
+              cur.execute("select public.bot_webapp_auth(%s) as out", (data2,))
+              res2 = cur.fetchone()["out"]
+              print("with a signature field, %s -> ok=%s error=%s"
+                    % (label, res2.get("ok"), res2.get("error")))
+              if not res2.get("ok"):
+                  raise SystemExit("a signed payload with a signature field was refused")
           PY

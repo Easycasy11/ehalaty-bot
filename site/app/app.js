@@ -19,6 +19,14 @@ const FIRST_PAGE = 12;                       // cards drawn before the rest foll
 
 const tg = (window.Telegram && window.Telegram.WebApp) || null;
 
+// Some in-app webviews refuse localStorage outright. Reading it must never be
+// what breaks the page, so every access goes through here.
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch (e) { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* ignore */ } },
+  del(key) { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } },
+};
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -103,7 +111,7 @@ async function rpc(fn, body) {
 // ---- cache: the last screen, so a returning member never waits -------------
 function readCache() {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
+    const raw = store.get(CACHE_KEY);
     if (!raw) return null;
     const saved = JSON.parse(raw);
     if (!saved || !saved.data || !saved.data.ok) return null;
@@ -113,12 +121,11 @@ function readCache() {
 }
 
 function writeCache(data) {
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), data })); }
-  catch (e) { /* private mode or a full quota: the app still works */ }
+  store.set(CACHE_KEY, JSON.stringify({ at: Date.now(), data }));
 }
 
 function dropCache() {
-  try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignore */ }
+  store.del(CACHE_KEY);
 }
 
 let state = { token: "", data: null, tab: "ads", shown: FIRST_PAGE };
@@ -133,10 +140,11 @@ function toast(text) {
   setTimeout(() => el.remove(), 3500);
 }
 
-function showError(message, hint, retry) {
+function showError(message, hint, retry, code) {
   $("tabs").hidden = true;
   $("main").innerHTML = `<div class="error"><span class="ic">⚠️</span>${esc(message)}`
     + `${hint ? `<div class="note">${esc(hint)}</div>` : ""}`
+    + `${code ? `<div class="note" style="opacity:.7;font-size:11px">${esc(code)}</div>` : ""}`
     + `${retry ? '<div class="retry"><button class="open" id="again">جرّب تاني</button></div>' : ""}</div>`;
   const again = $("again");
   if (again) again.addEventListener("click", () => location.reload());
@@ -313,7 +321,7 @@ async function refresh(token, quiet) {
 async function boot() {
   // 1. Paint the last screen immediately when there is one.
   const cached = readCache();
-  const saved = localStorage.getItem(TOKEN_KEY) || "";
+  const saved = store.get(TOKEN_KEY) || "";
   if (cached) {
     state.data = cached;
     render();
@@ -324,12 +332,13 @@ async function boot() {
     if (saved) {
       const ok = await refresh(saved, true);
       if (ok) return;
-      localStorage.removeItem(TOKEN_KEY);
+      store.del(TOKEN_KEY);
     }
     const idata = initData();
     if (!idata) {
       if (cached) return toast("افتح التطبيق من جوه تيليجرام لتحديث الأرقام.");
-      return showError("افتح التطبيق من جوه تيليجرام.", "من البوت: اضغط زر «التطبيق».", false);
+      return showError("افتح التطبيق من جوه تيليجرام.", "من البوت: اضغط زر «التطبيق».", false,
+                       "no_init_data");
     }
     // One call: it checks the signature and returns the payload in the same
     // round trip. If the database has not got bot_webapp_open yet, fall back to
@@ -340,15 +349,17 @@ async function boot() {
       const opened = await rpc("bot_webapp_open", { p_init_data: idata });
       if (opened && opened.ok) { data = opened; token = opened.token || ""; }
       else if (opened && opened.error) {
-        if (cached) return toast("مش قادر أتحقق من حسابك دلوقتي.");
-        return showError("مش قادر أتحقق من حسابك.", opened.message || "", true);
+        if (cached) return toast(opened.message || "مش قادر أتحقق من حسابك دلوقتي.");
+        return showError("مش قادر أفتح حسابك في التطبيق.", opened.message || "", true,
+                         opened.error);
       }
     } catch (e) { /* older database: use the two-step path below */ }
     if (!data) {
       const auth = await rpc("bot_webapp_auth", { p_init_data: idata });
       if (!auth || !auth.ok) {
-        if (cached) return toast("مش قادر أتحقق من حسابك دلوقتي.");
-        return showError("مش قادر أتحقق من حسابك.", (auth && auth.message) || "", true);
+        if (cached) return toast((auth && auth.message) || "مش قادر أتحقق من حسابك دلوقتي.");
+        return showError("مش قادر أفتح حسابك في التطبيق.", (auth && auth.message) || "", true,
+                         (auth && auth.error) || "");
       }
       token = auth.token;
       data = await rpc("bot_webapp_data", { p_token: token });
@@ -357,7 +368,7 @@ async function boot() {
         return showError("الجلسة انتهت.", "اقفل التطبيق وافتحه تاني من البوت.", true);
       }
     }
-    if (token) localStorage.setItem(TOKEN_KEY, token);
+    if (token) store.set(TOKEN_KEY, token);
     state.token = token;
     state.data = data;
     writeCache(data);

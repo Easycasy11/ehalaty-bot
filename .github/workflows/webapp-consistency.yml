@@ -1,0 +1,45 @@
+name: webapp-consistency
+
+# Does the Mini App show the same numbers the bot shows? Signs in as a TEST
+# profile only, reads the app's own functions and the bot's own store methods,
+# and fails on any difference. Read-only: no balance moves, no writes.
+#
+# Dispatch only.
+on:
+  workflow_dispatch:
+    inputs:
+      member_code:
+        description: "Test member code (must be a test profile)"
+        required: true
+        default: "1429"
+      telegram_id:
+        description: "A made-up Telegram id to link to that test profile"
+        required: true
+        default: "999000001"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: compare the app and the bot
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          MEMBER_CODE: ${{ github.event.inputs.member_code }}
+          TG_ID: ${{ github.event.inputs.telegram_id }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$TELEGRAM_BOT_TOKEN" ]; then
+            echo "::error::DATABASE_URL and TELEGRAM_BOT_TOKEN are both required"
+            exit 1
+          fi
+          python3 webapp_consistency.py

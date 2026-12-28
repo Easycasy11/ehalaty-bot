@@ -4,6 +4,7 @@ points contest and group protection. No Telegram, no network, no database.
 Run: python3 test_extras.py
 """
 import datetime
+import re
 import time
 
 import bot
@@ -2180,6 +2181,16 @@ except OSError:
 check("28at the app's standings follow the merge the same way",
       "join public.profiles p on p.id = coalesce(p0.merged_into, p0.id)" in _webapp_sql
       and "select p.id as uid" in _webapp_sql, _webapp_sql[:0] or "bot_webapp.sql not read")
+
+# The app carries the stars shop as a literal, the bot keeps it in STARS_PACKAGES.
+# Two copies drift silently: a member could pay 30 stars in the bot and read a
+# different price in the app. Pin them together.
+_app_packs = [tuple(p) for p in re.findall(
+    r"jsonb_build_object\('id', '(\w+)', 'points', (\d+), 'stars', (\d+)\)", _webapp_sql)]
+_app_packs = [(i, int(p), int(s)) for i, p, s in _app_packs]
+check("28au the app's stars packages are exactly the bot's packages",
+      _app_packs == [tuple(p) for p in bot.STARS_PACKAGES],
+      (_app_packs, bot.STARS_PACKAGES))
 check("28ai the rule the member reads names the last minute",
       "30/12 11:59" in bot.contest_rule_line(), bot.contest_rule_line())
 

@@ -2812,7 +2812,10 @@ def today_rows(profile, listing_ids):
     for listing_id in listing_ids:
         try:
             row = store.listing(listing_id)
-        except StoreError:
+        except StoreError as exc:
+            # A card must never vanish without a trace: this is how a bad id
+            # turned into a silently empty screen once already.
+            log.warning("today: listing %r could not be read: %s", listing_id, exc)
             row = None
         if not row or row.get("status") != "active":
             continue
@@ -2822,7 +2825,8 @@ def today_rows(profile, listing_ids):
         try:
             if store.has_claim(profile["id"], listing_id):
                 continue
-        except StoreError:
+        except StoreError as exc:
+            log.warning("today: claim check for %r failed: %s", listing_id, exc)
             continue
         out.append(row)
     return out

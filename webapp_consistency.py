@@ -17,9 +17,11 @@ import bot
 import pg_store
 
 FAILS = []
+CHECKS = []
 
 
 def check(name, ok, detail=""):
+    CHECKS.append(name)
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "   <<< " + str(detail)[:400]))
     if not ok:
         FAILS.append(name)
@@ -55,9 +57,9 @@ def main():
 
     key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
     store._one("select public.bot_webapp_secret_set(%s) as ok", (key.hex(),))
-    store._one("insert into public.bot_links (telegram_id, user_id, telegram_username)"
+    store._run("insert into public.bot_links (telegram_id, user_id, telegram_username)"
                " values (%s, %s, %s) on conflict (telegram_id) do update"
-               " set user_id = excluded.user_id", (tg_id, me["id"], "ehalaty_selftest"))
+               " set user_id = excluded.user_id", (tg_id, me["id"], "ehalaty_selftest"), "exec")
 
     init_data = signed_init_data(key, tg_id)
     auth = store._one("select public.bot_webapp_auth(%s) as out", (init_data,))["out"]
@@ -123,7 +125,7 @@ def main():
           app_packs == [tuple(p) for p in bot.STARS_PACKAGES],
           {"app": app_packs, "bot": bot.STARS_PACKAGES})
 
-    print("\n%s checks, %d failed" % (len(FAILS) + 12, len(FAILS)))
+    print("\n%d checks, %d failed" % (len(CHECKS), len(FAILS)))
     if FAILS:
         print("failed:", FAILS)
         raise SystemExit(1)

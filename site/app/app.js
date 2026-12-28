@@ -331,18 +331,34 @@ async function boot() {
       if (cached) return toast("افتح التطبيق من جوه تيليجرام لتحديث الأرقام.");
       return showError("افتح التطبيق من جوه تيليجرام.", "من البوت: اضغط زر «التطبيق».", false);
     }
-    const auth = await rpc("bot_webapp_auth", { p_init_data: idata });
-    if (!auth || !auth.ok) {
-      if (cached) return toast("مش قادر أتحقق من حسابك دلوقتي.");
-      return showError("مش قادر أتحقق من حسابك.", (auth && auth.message) || "", true);
+    // One call: it checks the signature and returns the payload in the same
+    // round trip. If the database has not got bot_webapp_open yet, fall back to
+    // the two older calls so an older deploy still opens.
+    let data = null;
+    let token = "";
+    try {
+      const opened = await rpc("bot_webapp_open", { p_init_data: idata });
+      if (opened && opened.ok) { data = opened; token = opened.token || ""; }
+      else if (opened && opened.error) {
+        if (cached) return toast("مش قادر أتحقق من حسابك دلوقتي.");
+        return showError("مش قادر أتحقق من حسابك.", opened.message || "", true);
+      }
+    } catch (e) { /* older database: use the two-step path below */ }
+    if (!data) {
+      const auth = await rpc("bot_webapp_auth", { p_init_data: idata });
+      if (!auth || !auth.ok) {
+        if (cached) return toast("مش قادر أتحقق من حسابك دلوقتي.");
+        return showError("مش قادر أتحقق من حسابك.", (auth && auth.message) || "", true);
+      }
+      token = auth.token;
+      data = await rpc("bot_webapp_data", { p_token: token });
+      if (!data || !data.ok) {
+        if (cached) return toast("الجلسة محتاجة تحديث — اقفل التطبيق وافتحه من البوت.");
+        return showError("الجلسة انتهت.", "اقفل التطبيق وافتحه تاني من البوت.", true);
+      }
     }
-    localStorage.setItem(TOKEN_KEY, auth.token);
-    const data = await rpc("bot_webapp_data", { p_token: auth.token });
-    if (!data || !data.ok) {
-      if (cached) return toast("الجلسة محتاجة تحديث — اقفل التطبيق وافتحه من البوت.");
-      return showError("الجلسة انتهت.", "اقفل التطبيق وافتحه تاني من البوت.", true);
-    }
-    state.token = auth.token;
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    state.token = token;
     state.data = data;
     writeCache(data);
     render();

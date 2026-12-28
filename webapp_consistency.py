@@ -62,12 +62,20 @@ def main():
                " set user_id = excluded.user_id", (tg_id, me["id"], "ehalaty_selftest"), "exec")
 
     init_data = signed_init_data(key, tg_id)
+    opened = store._one("select public.bot_webapp_open(%s) as out", (init_data,))["out"]
+    check("the one-trip open returns the payload and the session together",
+          opened.get("ok") is True and bool(opened.get("token")), opened.get("error"))
     auth = store._one("select public.bot_webapp_auth(%s) as out", (init_data,))["out"]
     check("the app signs a test member in with a real signed payload", auth.get("ok") is True,
           auth)
     session = auth.get("token") or ""
     data = store._one("select public.bot_webapp_data(%s) as out", (session,))["out"]
     check("the app returns data for a valid session", data.get("ok") is True, data.get("error"))
+    check("the one-trip open returns the same ads, top and contest as the two-step path",
+          [a["id"] for a in opened.get("ads") or []] == [a["id"] for a in data.get("ads") or []]
+          and len(opened.get("top") or []) == len(data.get("top") or [])
+          and len(opened.get("contest") or []) == len(data.get("contest") or []),
+          (len(opened.get("ads") or []), len(data.get("ads") or [])))
     check("a made-up session token is refused",
           store._one("select public.bot_webapp_data(%s) as out", ("nope",))["out"].get("ok") is False)
 

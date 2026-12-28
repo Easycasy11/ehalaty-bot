@@ -309,3 +309,43 @@ end;
 $do$;
 
 select count(*) as app_secret_rows from public.bot_app_secret;
+
+-- One round trip instead of two.
+--
+-- Opening the app used to cost bot_webapp_auth and then bot_webapp_data: two
+-- sequential trips to the database, each paying a full round trip on a phone.
+-- This wraps both, returns the same payload bot_webapp_data returns plus the
+-- session token, and leaves the two smaller functions in place for anything
+-- that already calls them.
+create or replace function public.bot_webapp_open(p_init_data text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public', 'extensions'
+as $fn$
+declare
+  v_auth jsonb;
+  v_data jsonb;
+begin
+  v_auth := public.bot_webapp_auth(p_init_data);
+  if not coalesce((v_auth->>'ok')::boolean, false) then
+    return v_auth;
+  end if;
+  v_data := public.bot_webapp_data(v_auth->>'token');
+  if not coalesce((v_data->>'ok')::boolean, false) then
+    return v_data;
+  end if;
+  return v_data || jsonb_build_object('token', v_auth->>'token');
+end;
+$fn$;
+
+do $do$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    execute 'grant execute on function public.bot_webapp_open(text) to anon';
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    execute 'grant execute on function public.bot_webapp_open(text) to authenticated';
+  end if;
+end;
+$do$;

@@ -651,7 +651,7 @@ def back_row():
 # The Mini App: the same sections as a page inside Telegram. Telegram accepts a
 # web_app button only in a member's own chat, so the row is added there and
 # never to a keyboard a group can see.
-WEBAPP_URL = "https://easy-cash-app.surge.sh/"
+WEBAPP_URL = "https://easy-cash-exchange.surge.sh/app/"
 
 
 def webapp_url():

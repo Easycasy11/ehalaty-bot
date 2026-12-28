@@ -22,7 +22,7 @@ def main():
         print("MEMBER_CODE is required")
         return 1
     store = bot.store
-    profile = store.profile_by_code(int(code))
+    profile = store.member_by_code(int(code))
     if not profile:
         print("no member with code %s" % code)
         return 1

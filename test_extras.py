@@ -2133,6 +2133,31 @@ check("28al an invite signed up under the inviter's own name never counts",
 check("28am the two names are compared with case and spacing normalised",
       "regexp_replace(btrim(ip.display_name), '\\s+', ' ', 'g')" in _board_sql
       and "= lower(regexp_replace(btrim(p.display_name)" in _board_sql, _board_sql[:900])
+
+
+class _PicksStore(pg_store.PgStore):
+    """Only the daily-picks read, with the database replaced by one canned row."""
+
+    def __init__(self, value):
+        self.value = value
+        self.calls = []
+
+    def _one(self, sql, params=None):
+        self.calls.append((" ".join(sql.split()), params))
+        return {"listing_ids": self.value}
+
+
+_TWO = "cbf397c2-98a3-4ec2-8f48-86018dcd9672,f8b51296-d9b3-4189-92ec-6d467cc2ba49"
+_picks_store = _PicksStore("{" + _TWO + "}")
+_picked = pg_store.PgStore.daily_picks(_picks_store, "u", "2026-12-28")
+check("28an the day's picks are read as text[], so a uuid[] cannot arrive as one string",
+      "listing_ids::text[]" in _picks_store.calls[0][0], _picks_store.calls[0][0][:200])
+check("28ao a raw array literal still splits into whole ids, not into characters",
+      _picked == _TWO.split(","), _picked)
+check("28ap a real list of ids comes back unchanged",
+      pg_store.PgStore.daily_picks(_PicksStore(["a", "b"]), "u", "2026-12-28") == ["a", "b"])
+check("28aq and a member with no row gets an empty list",
+      pg_store.PgStore.daily_picks(_PicksStore([]), "u", "2026-12-28") == [])
 check("28ai the rule the member reads names the last minute",
       "30/12 11:59" in bot.contest_rule_line(), bot.contest_rule_line())
 

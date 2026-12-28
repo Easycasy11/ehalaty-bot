@@ -559,9 +559,22 @@ class PgStore:
         return None if not row else row["points"]
 
     def daily_picks(self, user_id, day):
-        row = self._one("select listing_ids from public.bot_daily_picks"
+        """The day's stored ids as plain strings.
+
+        The cast to text[] is load-bearing: psycopg2 has no adapter for uuid here,
+        so a uuid[] arrives as the raw array literal text and iterating it hands
+        back one character per id, which made every card on «مهام النهاردة»
+        vanish. text[] comes back as a real list, and the string branch below
+        keeps any other backend honest.
+        """
+        row = self._one("select listing_ids::text[] as listing_ids from public.bot_daily_picks"
                         " where user_id = %s and pick_date = %s", (user_id, day))
-        return [str(i) for i in (row["listing_ids"] or [])] if row else []
+        if not row:
+            return []
+        value = row["listing_ids"] or []
+        if isinstance(value, str):
+            value = [part.strip().strip('"') for part in value.strip("{}").split(",") if part.strip()]
+        return [str(i) for i in value]
 
     def save_daily_picks(self, user_id, day, listing_ids):
         """Store the day's picks once; a second call keeps what is already there."""

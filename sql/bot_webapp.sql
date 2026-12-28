@@ -793,3 +793,7 @@ begin
   );
 end;
 $fn$;
+
+-- The two-argument setter was the hedge from when the key reading was unknown.
+-- A default argument made `bot_webapp_secret_set('...')` ambiguous, so it goes.
+drop function if exists public.bot_webapp_secret_set(text, text);

@@ -57,11 +57,9 @@ jobs:
           token = os.environ["TELEGRAM_BOT_TOKEN"].strip()
           code = int(os.environ["MEMBER_CODE"])
           tg_id = int(os.environ["TG_ID"])
-          # The key Telegram documents as HMAC_SHA256(<bot_token>, "WebAppData")
-          # reads either way round; both are stored so the door accepts whichever
-          # reading a real client's payload was signed with.
+          # Telegram's key: HMAC_SHA256(<bot_token>, "WebAppData") - the token is
+          # the message and "WebAppData" is the key.
           key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
-          key_alt = hmac.new(token.encode(), b"WebAppData", hashlib.sha256).digest()
 
           conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=15)
           conn.autocommit = True
@@ -77,8 +75,7 @@ jobs:
           print("test profile: %s · %s · %s points"
                 % (profile["member_code"], profile["display_name"], profile["points"]))
 
-          cur.execute("select public.bot_webapp_secret_set(%s, %s) as ok",
-                      (key.hex(), key_alt.hex()))
+          cur.execute("select public.bot_webapp_secret_set(%s) as ok", (key.hex(),))
           print("key stored:", cur.fetchone()["ok"])
 
           cur.execute("insert into public.bot_links (telegram_id, user_id, telegram_username)"
@@ -128,33 +125,33 @@ jobs:
           else:
               print("a tampered signature is refused:", bad.get("error"))
 
-          # A client that also sends Telegram's newer `signature` field must still
-          # get in, whichever reading of the check string the client used.
-          for label, include_sig in (("hash without signature", False),
-                                     ("hash with signature", True)):
-              pairs2 = dict(pairs)
-              pairs2["signature"] = "AbCdEf0123456789_-x"
-              keys = [k for k in sorted(pairs2) if not (include_sig is False and k == "signature")]
-              dcs2 = "\n".join("%s=%s" % (k, pairs2[k]) for k in keys)
-              digest2 = hmac.new(key, dcs2.encode(), hashlib.sha256).hexdigest()
-              data2 = urllib.parse.urlencode({**pairs2, "hash": digest2})
-              cur.execute("select public.bot_webapp_auth(%s) as out", (data2,))
-              res2 = cur.fetchone()["out"]
-              print("with a signature field, %s -> ok=%s error=%s"
-                    % (label, res2.get("ok"), res2.get("error")))
-              if not res2.get("ok"):
-                  raise SystemExit("a signed payload with a signature field was refused")
+          # Telegram signs every received field except hash, so a payload that
+          # carries its newer `signature` field must be signed WITH that field in
+          # the check string. This is the case that broke every real member.
+          pairs2 = dict(pairs)
+          pairs2["signature"] = "AbCdEf0123456789_-x"
+          dcs2 = "\n".join("%s=%s" % (k, pairs2[k]) for k in sorted(pairs2))
+          digest2 = hmac.new(key, dcs2.encode(), hashlib.sha256).hexdigest()
+          data2 = urllib.parse.urlencode({**pairs2, "hash": digest2})
+          cur.execute("select public.bot_webapp_auth(%s) as out", (data2,))
+          res2 = cur.fetchone()["out"]
+          print("a payload carrying a signature field -> ok=%s error=%s"
+                % (res2.get("ok"), res2.get("error")))
+          if not res2.get("ok"):
+              raise SystemExit("a signed payload carrying a signature field was refused")
 
-          # A payload signed with the other reading of the key derivation must
-          # open too, and the log has to say which reading it was.
-          dcs3 = "\n".join("%s=%s" % (k, pairs[k]) for k in sorted(pairs))
-          digest3 = hmac.new(key_alt, dcs3.encode(), hashlib.sha256).hexdigest()
-          data3 = urllib.parse.urlencode({**pairs, "hash": digest3})
-          cur.execute("select public.bot_webapp_auth(%s) as out", (data3,))
-          res3 = cur.fetchone()["out"]
-          print("the other key reading -> ok=%s error=%s" % (res3.get("ok"), res3.get("error")))
-          if not res3.get("ok"):
-              raise SystemExit("a payload signed with the other key reading was refused")
+          # ... and the same payload with the signature field left out of the
+          # check string must be refused: that is not the string Telegram signed.
+          dcs2b = "\n".join("%s=%s" % (k, pairs[k]) for k in sorted(pairs))
+          digest2b = hmac.new(key, dcs2b.encode(), hashlib.sha256).hexdigest()
+          data2b = urllib.parse.urlencode({**pairs2, "hash": digest2b})
+          cur.execute("select public.bot_webapp_auth(%s) as out", (data2b,))
+          res2b = cur.fetchone()["out"]
+          print("the same payload with signature left out of the check string -> ok=%s"
+                % res2b.get("ok"))
+          if res2b.get("ok"):
+              raise SystemExit("a check string missing signature was accepted")
+
           cur.execute("select error, count(*) from public.bot_app_auth_log"
                       " where error like 'ok_key%' group by 1 order by 2 desc")
           print("door log:", cur.fetchall())

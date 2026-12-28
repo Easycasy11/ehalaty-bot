@@ -660,3 +660,136 @@ begin
   );
 end;
 $fn$;
+
+-- ------------------------------------------------------- the door, settled
+-- A real payload from Telegram settled it: the data-check-string is every
+-- received field except `hash` - `signature` included. The first version left
+-- `signature` out, so every genuine payload failed while the repo's own tests,
+-- signing with the same rule they checked with, passed. There is one key and one
+-- rule now; the second key reading was only a hedge while the cause was unknown.
+alter table public.bot_app_secret drop column if exists secret_alt;
+
+create or replace function public.bot_webapp_secret_set(p_hex text)
+returns boolean
+language plpgsql
+security definer
+set search_path to 'public', 'extensions'
+as $fn$
+begin
+  if p_hex is null or length(btrim(p_hex)) < 64 then
+    raise exception 'a sha256 key in hex is required';
+  end if;
+  insert into public.bot_app_secret (id, secret, updated_at)
+  values (1, decode(btrim(p_hex), 'hex'), now())
+  on conflict (id) do update set secret = excluded.secret, updated_at = now();
+  return true;
+end;
+$fn$;
+revoke all on function public.bot_webapp_secret_set(text) from public, anon, authenticated;
+
+create or replace function public.bot_webapp_auth(p_init_data text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public', 'extensions'
+as $fn$
+declare
+  v_secret bytea;
+  v_part text;
+  v_key text;
+  v_val text;
+  v_pairs jsonb := '{}'::jsonb;
+  v_hash text;
+  v_dcs text;
+  v_auth_date bigint;
+  v_tg bigint;
+  v_user uuid;
+  v_token text;
+  v_profile record;
+  v_fields int := 0;
+begin
+  select secret into v_secret from public.bot_app_secret where id = 1;
+  if v_secret is null then
+    return jsonb_build_object('ok', false, 'error', 'no_key',
+      'message', 'التطبيق لسه مش متظبط على السيرفر.');
+  end if;
+  if coalesce(btrim(p_init_data), '') = '' then
+    insert into public.bot_app_auth_log (error, init_len)
+      values ('no_init_data', coalesce(length(p_init_data), 0));
+    return jsonb_build_object('ok', false, 'error', 'no_init_data',
+      'message', 'افتح التطبيق من جوه تيليجرام (مفيش بيانات حساب في الصفحة).');
+  end if;
+
+  foreach v_part in array string_to_array(p_init_data, '&') loop
+    v_key := public.bot_url_decode(split_part(v_part, '=', 1));
+    v_val := public.bot_url_decode(substr(v_part, length(split_part(v_part, '=', 1)) + 2));
+    continue when coalesce(v_key, '') = '';
+    v_fields := v_fields + 1;
+    if v_key = 'hash' then
+      v_hash := lower(v_val);
+    else
+      v_pairs := v_pairs || jsonb_build_object(v_key, v_val);
+    end if;
+  end loop;
+
+  if v_hash is null then
+    insert into public.bot_app_auth_log (error, field_count, init_len)
+      values ('no_hash', v_fields, length(p_init_data));
+    return jsonb_build_object('ok', false, 'error', 'no_hash',
+      'message', 'بيانات الحساب ناقصة توقيع.');
+  end if;
+
+  select string_agg(k || '=' || (v_pairs ->> k), E'\n' order by k)
+    into v_dcs from jsonb_object_keys(v_pairs) as k;
+
+  if encode(hmac(convert_to(v_dcs, 'UTF8'), v_secret, 'sha256'), 'hex') <> v_hash then
+    insert into public.bot_app_auth_log (error, has_signature, field_count, init_len, detail)
+      values ('bad_signature', (v_pairs ? 'signature'), v_fields, length(p_init_data),
+              v_dcs || E'\n--- hash=' || v_hash);
+    return jsonb_build_object('ok', false, 'error', 'bad_signature',
+      'message', 'توقيع بيانات الحساب مش مطابق.');
+  end if;
+
+  v_auth_date := coalesce((v_pairs ->> 'auth_date')::bigint, 0);
+  if v_auth_date = 0 or v_auth_date < extract(epoch from now())::bigint - 86400 then
+    insert into public.bot_app_auth_log (error, field_count, init_len)
+      values ('stale', v_fields, length(p_init_data));
+    return jsonb_build_object('ok', false, 'error', 'stale',
+      'message', 'الجلسة قديمة — اقفل التطبيق وافتحه تاني من البوت.');
+  end if;
+
+  v_tg := coalesce(((v_pairs ->> 'user')::jsonb ->> 'id')::bigint, 0);
+  if v_tg = 0 then
+    insert into public.bot_app_auth_log (error, field_count, init_len)
+      values ('no_member', v_fields, length(p_init_data));
+    return jsonb_build_object('ok', false, 'error', 'no_member',
+      'message', 'بيانات الحساب مفيهاش رقم تيليجرام.');
+  end if;
+
+  select b.user_id into v_user from public.bot_links b where b.telegram_id = v_tg limit 1;
+  if v_user is null then
+    insert into public.bot_app_auth_log (error, tg_id, field_count, init_len)
+      values ('not_linked', v_tg, v_fields, length(p_init_data));
+    return jsonb_build_object('ok', false, 'error', 'not_linked',
+      'message', 'افتح البوت الأول مرة واحدة، وبعدها افتح التطبيق من نفس الحساب.');
+  end if;
+
+  v_token := encode(gen_random_bytes(24), 'hex');
+  insert into public.bot_app_sessions (token, user_id, expires_at)
+  values (v_token, v_user, now() + interval '30 days');
+
+  select id, member_code, display_name, points, invite_code into v_profile
+    from public.profiles where id = v_user;
+
+  return jsonb_build_object(
+    'ok', true,
+    'token', v_token,
+    'me', jsonb_build_object(
+      'member_code', v_profile.member_code,
+      'name', v_profile.display_name,
+      'points', v_profile.points,
+      'invite_code', v_profile.invite_code
+    )
+  );
+end;
+$fn$;

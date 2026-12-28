@@ -71,3 +71,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_channels_seen.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_daily.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp_actions.sql

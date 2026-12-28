@@ -3,19 +3,23 @@
 // Identity comes from Telegram's initData and is checked in the database
 // (public.bot_webapp_auth), which is the only place holding the derived signing
 // key. The page never trusts initDataUnsafe, and the session token it gets back
-// is what the later reads use.
+// is what every read and every write uses.
 //
 // Speed: the last payload is kept in localStorage, so a returning member sees
 // their numbers before the network answers, then the screen is refreshed in the
 // background. Only the open tab is rendered, and the ads list draws the first
 // screenful first.
+//
+// Writes: publishing a listing and deciding on a claim both go through the
+// member's session token and the same database functions the bot calls, so the
+// fee, the minimums, the places and "the owner decides" stay in one place.
 const SUPABASE_URL = "https://stblxvucvidmbdmqhcnj.supabase.co";
 const SUPABASE_KEY = "sb_publishable_42Em3hb5EXIFT3wBV0begw_uD121G6R";
 const BOT_URL = "https://t.me/EhalatyaiBot";
 const TOKEN_KEY = "ehalaty_app_token";
-const CACHE_KEY = "ehalaty_app_cache_v2";
-const CACHE_MAX_AGE = 6 * 60 * 60 * 1000;   // a cached view older than this is not shown first
-const FIRST_PAGE = 12;                       // cards drawn before the rest follows
+const CACHE_KEY = "ehalaty_app_cache_v3";
+const CACHE_MAX_AGE = 6 * 60 * 60 * 1000;
+const FIRST_PAGE = 12;
 
 const tg = (window.Telegram && window.Telegram.WebApp) || null;
 
@@ -35,6 +39,12 @@ const refHref = (ref) => {
   const v = String(ref || "").trim();
   if (!v) return BOT_URL;
   return /^https?:\/\//i.test(v) ? v : "https://t.me/" + v.replace(/^@/, "");
+};
+const when = (iso) => {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString("ar-EG", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  } catch (e) { return ""; }
 };
 
 // ---- Telegram shell: theme, colours, viewport -------------------------------
@@ -124,11 +134,22 @@ function writeCache(data) {
   store.set(CACHE_KEY, JSON.stringify({ at: Date.now(), data }));
 }
 
-function dropCache() {
-  store.del(CACHE_KEY);
-}
+function dropCache() { store.del(CACHE_KEY); }
 
-let state = { token: "", data: null, tab: "ads", shown: FIRST_PAGE };
+let state = {
+  token: "",
+  data: null,
+  tab: "ads",
+  seg: "tasks",        // inside the ads tab: tasks | mine
+  shown: FIRST_PAGE,
+  mine: null,          // my listings + their pending claims
+  mineError: "",
+  badges: { ads: 0, balance: 0, claims: 0 },
+  form: null,          // the publish form while it is open
+  formError: "",
+  busy: false,
+  howto: false,
+};
 
 function toast(text) {
   const old = document.querySelector(".toast");
@@ -159,6 +180,25 @@ function head(me) {
   $("points").textContent = num(me.points);
 }
 
+function paintBadges() {
+  for (const b of $("tabs").querySelectorAll("button[data-tab]")) {
+    const which = b.dataset.tab === "me" ? "balance" : b.dataset.tab === "ads" ? "ads" : null;
+    const n = which ? Number(state.badges[which] || 0) : 0;
+    const dot = b.querySelector(".dot");
+    if (n > 0) {
+      if (dot) { dot.textContent = n > 9 ? "9+" : String(n); dot.hidden = false; }
+      else {
+        const el = document.createElement("i");
+        el.className = "dot";
+        el.textContent = n > 9 ? "9+" : String(n);
+        b.appendChild(el);
+      }
+    } else if (dot) {
+      dot.remove();
+    }
+  }
+}
+
 function adCard(a) {
   const left = Number(a.slots_left || 0);
   const total = Number(a.slots_total || 1);
@@ -186,15 +226,112 @@ function adCard(a) {
     </article>`;
 }
 
+// ---- إعلاناتي: my listings and the claims waiting on them ------------------
+function claimRow(l, c) {
+  return `
+    <div class="claim">
+      <div class="who2">
+        <b dir="auto">${esc(c.claimant || "عضو")}</b>
+        <small>#${esc(c.claimant_code || "")} · ${esc(when(c.at))}</small>
+      </div>
+      ${c.proof ? `<div class="proof" dir="auto">${esc(c.proof)}</div>` : ""}
+      <div class="acts">
+        <button class="yes" data-claim="${esc(c.id)}" data-act="yes">موافقة</button>
+        <button class="no" data-claim="${esc(c.id)}" data-act="no">رفض</button>
+      </div>
+    </div>`;
+}
+
+function mineSection() {
+  if (state.mineError) {
+    return `<div class="error" style="padding:18px"><span class="ic">⚠️</span>${esc(state.mineError)}</div>`;
+  }
+  if (!state.mine) return `<div class="sk"><i></i><i></i><i></i></div>`;
+  const ads = state.mine.ads || [];
+  if (!ads.length) {
+    return `<div class="empty"><span class="ic">📣</span>مفيش إعلانات لسه.<br>اضغط «أضف إعلان» وابدأ من أول واحدة.</div>`;
+  }
+  return ads.map((l) => `
+    <article class="card ad">
+      <div class="t">
+        <span dir="auto">${esc(l.title)}</span>
+        <span class="tag">${l.status === "active" ? "شغال" : l.status === "paused" ? "موقوف" : l.status}</span>
+      </div>
+      <div class="slots">${num(l.reward)} نقطة · ${num(l.slots_taken)}/${num(l.slots_total)} · محجوز ${num(l.held)}</div>
+      ${(l.pending || []).length
+        ? `<div class="pendhead">مستني موافقتك (${num(l.pending.length)})</div>${l.pending.map((c) => claimRow(l, c)).join("")}`
+        : `<div class="note" style="margin:8px 0 0">مفيش مطالبات مستنية.</div>`}
+    </article>`).join("");
+}
+
+// ---- the publish form ------------------------------------------------------
+function formSection() {
+  const s = (state.mine && state.mine.settings) || {};
+  const fee = Number(s.publish_cost || 0);
+  const minReward = Number(s.min_reward || 0);
+  const minSlots = Number(s.min_slots || 1);
+  const f = state.form;
+  const cost = fee + Number(f.reward || 0) * Number(f.slots || 0);
+  return `
+    <article class="card">
+      <div class="t"><span>إعلان جديد</span></div>
+      <label class="f">النوع
+        <select id="f-type">
+          <option value="bot" ${f.type === "bot" ? "selected" : ""}>بوت</option>
+          <option value="channel" ${f.type === "channel" ? "selected" : ""}>قناة</option>
+          <option value="group" ${f.type === "group" ? "selected" : ""}>جروب</option>
+        </select>
+      </label>
+      <label class="f">اسم الإعلان
+        <input id="f-title" dir="auto" value="${esc(f.title || "")}" placeholder="مثال: بوت ربح مجاني">
+      </label>
+      <label class="f">اللينك
+        <input id="f-ref" dir="ltr" value="${esc(f.ref || "")}" placeholder="https://t.me/...">
+      </label>
+      <label class="f">المطلوب من العضو
+        <input id="f-action" dir="auto" value="${esc(f.action || "")}" placeholder="مثال: انضم للقناة وابعت سكرين شوت">
+      </label>
+      <div class="two">
+        <label class="f">المكافأة
+          <input id="f-reward" type="number" inputmode="numeric" value="${esc(f.reward || minReward)}" min="${minReward}">
+        </label>
+        <label class="f">عدد الأماكن
+          <input id="f-slots" type="number" inputmode="numeric" value="${esc(f.slots || minSlots)}" min="${minSlots}">
+        </label>
+      </div>
+      <div class="cost">التكلفة: <b>${num(cost)}</b> نقطة (رسوم ${num(fee)} + ${num(f.reward || 0)} × ${num(f.slots || 0)})</div>
+      ${state.formError ? `<div class="error" style="padding:8px 0">${esc(state.formError)}</div>` : ""}
+      <div class="acts">
+        <button class="yes" id="f-send" ${state.busy ? "disabled" : ""}>${state.busy ? "…" : "انشر"}</button>
+        <button class="no" id="f-cancel">إلغاء</button>
+      </div>
+      <div class="note">الرسوم ${num(fee)} نقطة · أقل مكافأة ${num(minReward)} · أقل عدد أماكن ${num(minSlots)} · النقاط بتتحجز على الإعلان لحد ما المهام تخلص.</div>
+    </article>`;
+}
+
 function adsTab(data) {
   const ads = data.ads || [];
+  const mineCount = (state.mine && state.mine.ads ? state.mine.ads : []).length;
+  const seg = `
+    <div class="seg">
+      <button data-seg="tasks" class="${state.seg === "tasks" ? "on" : ""}">المهام</button>
+      <button data-seg="mine" class="${state.seg === "mine" ? "on" : ""}">إعلاناتي${mineCount ? ` (${num(mineCount)})` : ""}</button>
+    </div>`;
+
+  if (state.seg === "mine") {
+    return seg
+      + `<div class="rowbtns">${state.form ? "" : '<button class="open" id="f-open">➕ أضف إعلان</button>'}</div>`
+      + (state.form ? formSection() : "")
+      + mineSection();
+  }
+
   const mine = ads.filter((a) => a.mine);
   const doable = ads.filter((a) => !a.mine && !a.claimed && a.slots_left > 0);
   const seen = ads.filter((a) => !a.mine && a.claimed);
   const first = doable.slice(0, state.shown);
   const more = doable.length - first.length;
 
-  return `
+  return seg + `
     <h2>مهام تعملها <span class="n">${doable.length ? num(doable.length) : ""}</span></h2>
     ${first.length
       ? first.map(adCard).join("")
@@ -202,17 +339,33 @@ function adsTab(data) {
     ${more > 0 ? `<button class="more" id="more">شوف ${num(more)} مهمة كمان</button>` : ""}
     ${seen.length ? `<h3>عملتها قبل كده</h3>${seen.slice(0, 5).map(adCard).join("")}` : ""}
     ${mine.length ? `<h3>إعلاناتك (${num(mine.length)})</h3>${mine.map(adCard).join("")}` : ""}
-    <div class="note">الإعلانات بتتحدث أول ما تفتح التطبيق. النشر والاستلام من جوه البوت.</div>`;
+    <div class="note">الإعلانات بتتحدث أول ما تفتح التطبيق. النشر والاستلام من هنا أو من البوت.</div>`;
+}
+
+function howtoScreen() {
+  return `
+    <h2>إزاي تكسب</h2>
+    <div class="card">
+      <div class="step"><span class="n1">1</span><div><b>اختار مهمة</b><div class="task">من تاب الإعلانات، دوس «افتح» واعمل اللي مطلوب في المكان.</div></div></div>
+      <div class="step"><span class="n1">2</span><div><b>ابعت الإثبات</b><div class="task">ارجع للبوت وابعت سكرين شوت إنك عملت المهمة.</div></div></div>
+      <div class="step"><span class="n1">3</span><div><b>خد نقاطك</b><div class="task">صاحب الإعلان يوافق، والنقاط بتنزل في رصيدك على طول.</div></div></div>
+    </div>
+    <div class="card">
+      <div class="task">وعايز أكتر؟ اعزم أصحابك بلينك الإحالة: كل صاحب يكمّل أول مهمة = 1,000 نقطة ليك ويدخل في ترتيب المسابقة.</div>
+      <div class="acts"><button class="yes" id="howto-go">روح للينك الإحالة</button></div>
+    </div>
+    <div class="note">النقاط بتتحول لفلوس أو مكافآت من البوت. التطبيق للعرض والمتابعة والنشر بس.</div>`;
 }
 
 function meTab(data) {
   const me = data.me || {};
-  const link = `${BOT_URL}?start=${encodeURIComponent(me.invite_code || "")}`;
+  const link = `${BOT_URL}?startapp=${encodeURIComponent(me.invite_code || "")}`;
   return `
     <h2>رصيدي</h2>
     <div class="card">
       <div class="t"><span>${num(me.points)} نقطة</span></div>
       <div class="task">النقاط بتتحوّل لك لما صاحب الإعلان يوافق على إثباتك.</div>
+      <div class="acts"><button class="yes" id="howto-open">إزاي تكسب؟</button></div>
     </div>
     <h2>لينك الإحالة</h2>
     <div class="card">
@@ -221,8 +374,9 @@ function meTab(data) {
         <span class="slots">كل صاحب يسجّل ويعمل أول مهمة = نقطة في ترتيبك</span>
         <a class="open" href="${esc(link)}" target="_blank" rel="noopener">شارك</a>
       </div>
+      <div class="note">اللينك بيفتح التطبيق على طول لصاحبك، والنقطة بتتحسب لما يكمّل أول مهمة.</div>
     </div>
-    <div class="note">نشر إعلان جديد، واستلام الإثباتات، وشراء النقاط — كلها من جوه البوت.</div>`;
+    <div class="note">شراء النقاط بالنجوم من جوه البوت.</div>`;
 }
 
 function topTab(data) {
@@ -251,7 +405,7 @@ function contestTab(data) {
         <span class="nm" dir="auto">${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")}</small></span>
         <span class="val">${num(r.invites)}</span>
       </div>`).join("")}</div>`
-      : `<div class="empty"><span class="ic">🎯</span>مفيش حد دخل الترتيب لسه.<br>ادعي أصحابك — أول مهمة لكل واحد بتعدّ لك.</div>`}
+      : `<div class="empty"><span class="ic">🎯</span>مفيش حد دخل الترتيب لسه.<br>اعزم أصحابك — أول مهمة لكل واحد بتعدّ لك.</div>`}
     <div class="note">الترتيب بيتحدث مع كل موافقة على أول مهمة.</div>`;
 }
 
@@ -279,28 +433,157 @@ function render() {
   const data = state.data;
   if (!data) return;
   head(data.me);
-  $("main").innerHTML = TABS[state.tab](data);
+  const body = state.howto ? howtoScreen() : TABS[state.tab](data);
+  $("main").innerHTML = body;
   $("tabs").hidden = false;
   for (const b of $("tabs").querySelectorAll("button")) {
-    b.classList.toggle("on", b.dataset.tab === state.tab);
+    b.classList.toggle("on", b.dataset.tab === state.tab && !state.howto);
   }
+  paintBadges();
+  wire();
+  window.scrollTo({ top: 0 });
+}
+
+// One delegated listener set, re-bound after every render.
+function wire() {
   const more = $("more");
-  if (more) {
-    more.addEventListener("click", () => {
-      state.shown += FIRST_PAGE * 2;
-      haptic("impactOccurred");
+  if (more) more.addEventListener("click", () => { state.shown += FIRST_PAGE * 2; render(); });
+
+  for (const b of document.querySelectorAll(".seg button")) {
+    b.addEventListener("click", () => {
+      state.seg = b.dataset.seg;
+      state.formError = "";
+      if (state.seg === "mine" && !state.mine) loadMine();
       render();
     });
   }
+
+  const open = $("f-open");
+  if (open) open.addEventListener("click", () => {
+    const s = (state.mine && state.mine.settings) || {};
+    state.form = { type: "bot", title: "", ref: "", action: "",
+                   reward: Number(s.min_reward || 0), slots: Number(s.min_slots || 1) };
+    state.formError = "";
+    render();
+  });
+  const cancel = $("f-cancel");
+  if (cancel) cancel.addEventListener("click", () => { state.form = null; state.formError = ""; render(); });
+  const send = $("f-send");
+  if (send) send.addEventListener("click", submitForm);
+  for (const id of ["f-type", "f-title", "f-ref", "f-action", "f-reward", "f-slots"]) {
+    const el = $(id);
+    if (el) el.addEventListener("input", () => {
+      state.form.type = $("f-type").value;
+      state.form.title = $("f-title").value;
+      state.form.ref = $("f-ref").value;
+      state.form.action = $("f-action").value;
+      state.form.reward = Number($("f-reward").value || 0);
+      state.form.slots = Number($("f-slots").value || 0);
+    });
+  }
+
+  for (const b of document.querySelectorAll("button[data-claim]")) {
+    b.addEventListener("click", () => decide(b.dataset.claim, b.dataset.act === "yes"));
+  }
+
+  const howtoOpen = $("howto-open");
+  if (howtoOpen) howtoOpen.addEventListener("click", () => { state.howto = true; render(); });
+  const howtoGo = $("howto-go");
+  if (howtoGo) howtoGo.addEventListener("click", () => { state.howto = false; state.tab = "me"; render(); });
+}
+
+async function submitForm() {
+  if (state.busy || !state.form) return;
+  const f = state.form;
+  state.busy = true;
+  state.formError = "";
+  render();
+  try {
+    const out = await rpc("bot_webapp_create_ad", {
+      p_token: state.token,
+      p_type: f.type,
+      p_title: f.title,
+      p_ref: f.ref,
+      p_action: f.action,
+      p_reward: Number(f.reward || 0),
+      p_slots: Number(f.slots || 1),
+    });
+    if (!out || !out.ok) {
+      state.formError = (out && out.message) || "مش قادر أنشر الإعلان.";
+    } else {
+      state.form = null;
+      haptic("notificationOccurred");
+      toast("الإعلان اتنشر ✅");
+      await refresh(state.token, true);
+      await loadMine();
+    }
+  } catch (err) {
+    state.formError = String(err && err.message ? err.message : err);
+  }
+  state.busy = false;
+  render();
+}
+
+async function decide(claimId, approve) {
+  if (state.busy) return;
+  state.busy = true;
+  try {
+    const out = await rpc("bot_webapp_decide_claim", {
+      p_token: state.token, p_claim: claimId, p_approve: !!approve,
+    });
+    if (!out || !out.ok) {
+      toast((out && out.message) || "مش قادر أنفّذ الطلب.");
+    } else {
+      haptic(approve ? "notificationOccurred" : "impactOccurred");
+      toast(approve ? "تمت الموافقة ✅" : "تم الرفض");
+      await loadMine();
+      await refresh(state.token, true);
+    }
+  } catch (err) {
+    toast(String(err && err.message ? err.message : err));
+  }
+  state.busy = false;
+  render();
+}
+
+async function loadMine() {
+  state.mineError = "";
+  try {
+    const out = await rpc("bot_webapp_my_ads", { p_token: state.token });
+    if (!out || !out.ok) {
+      state.mineError = (out && out.message) || "مش قادر أقرأ إعلاناتك.";
+      state.mine = { ads: [], settings: {} };
+    } else {
+      state.mine = out;
+    }
+  } catch (err) {
+    state.mineError = String(err && err.message ? err.message : err);
+    state.mine = { ads: [], settings: {} };
+  }
+  render();
+}
+
+// Opening a tab is what clears its dot.
+async function markSeen(what) {
+  if (!state.token) return;
+  try { await rpc("bot_webapp_seen", { p_token: state.token, p_what: what }); } catch (e) { /* ignore */ }
 }
 
 $("tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-tab]");
-  if (!btn || btn.dataset.tab === state.tab) return;
-  state.tab = btn.dataset.tab;
+  if (!btn) return;
+  const tab = btn.dataset.tab;
+  if (tab === state.tab && !state.howto) return;
+  state.tab = tab;
+  state.howto = false;
   haptic("selectionChanged");
+  if (tab === "ads") {
+    state.badges.ads = 0;
+    if (state.seg === "mine" && !state.mine) loadMine();
+    markSeen("ads");
+  }
+  if (tab === "me") { state.badges.balance = 0; markSeen("balance"); }
   render();
-  window.scrollTo({ top: 0 });
 });
 
 async function refresh(token, quiet) {
@@ -310,6 +593,7 @@ async function refresh(token, quiet) {
     state.token = token;
     state.data = data;
     writeCache(data);
+    if (data.badges) state.badges = data.badges;
     render();
     return true;
   } catch (err) {
@@ -319,15 +603,14 @@ async function refresh(token, quiet) {
 }
 
 async function boot() {
-  // 1. Paint the last screen immediately when there is one.
   const cached = readCache();
   const saved = store.get(TOKEN_KEY) || "";
   if (cached) {
     state.data = cached;
+    if (cached.badges) state.badges = cached.badges;
     render();
   }
 
-  // 2. Then talk to the server.
   try {
     if (saved) {
       const ok = await refresh(saved, true);
@@ -340,9 +623,6 @@ async function boot() {
       return showError("افتح التطبيق من جوه تيليجرام.", "من البوت: اضغط زر «التطبيق».", false,
                        "no_init_data");
     }
-    // One call: it checks the signature and returns the payload in the same
-    // round trip. If the database has not got bot_webapp_open yet, fall back to
-    // the two older calls so an older deploy still opens.
     let data = null;
     let token = "";
     try {
@@ -371,6 +651,7 @@ async function boot() {
     if (token) store.set(TOKEN_KEY, token);
     state.token = token;
     state.data = data;
+    if (data.badges) state.badges = data.badges;
     writeCache(data);
     render();
   } catch (err) {

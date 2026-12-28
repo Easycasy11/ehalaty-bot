@@ -1,0 +1,43 @@
+name: webapp-actions-test
+
+# The app's write path, end to end, on TEST profiles only: publish a listing,
+# claim it from a second test profile, refuse a stranger, approve as the owner,
+# refuse a double payout - then remove everything it created. Dispatch only.
+on:
+  workflow_dispatch:
+    inputs:
+      owner_code:
+        description: "Test member that publishes (must be is_test)"
+        required: true
+        default: "1429"
+      other_code:
+        description: "Second test member that claims (must be is_test)"
+        required: true
+        default: "1430"
+
+permissions:
+  contents: read
+
+jobs:
+  actions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: exercise the write path
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          OWNER_CODE: ${{ github.event.inputs.owner_code }}
+          OTHER_CODE: ${{ github.event.inputs.other_code }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$TELEGRAM_BOT_TOKEN" ]; then
+            echo "::error::DATABASE_URL and TELEGRAM_BOT_TOKEN are both required"
+            exit 1
+          fi
+          python3 webapp_actions_test.py

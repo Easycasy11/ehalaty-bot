@@ -112,6 +112,42 @@ a.open:active,button.open:active{transform:scale(.97)}
 }
 .more{display:block;width:100%;margin:2px 0 6px;background:var(--chip);border:1px solid var(--line);
   color:var(--text);font:inherit;font-weight:600;border-radius:12px;min-height:44px;padding:10px;cursor:pointer}
+
+/* ---- segmented switch, the publish form, claims, badges ---- */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--chip);border:1px solid var(--line);border-radius:14px;padding:4px;margin:0 0 12px}
+.seg button{background:none;border:0;color:var(--muted);font:inherit;font-weight:600;font-size:13px;border-radius:11px;padding:9px 6px;min-height:40px;cursor:pointer}
+.seg button.on{background:var(--card);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.rowbtns{display:flex;justify-content:flex-start;margin:0 0 10px}
+.acts{display:flex;gap:8px;margin-top:10px}
+.acts button{flex:1;border:0;border-radius:12px;min-height:42px;font:inherit;font-weight:700;font-size:13.5px;padding:10px;cursor:pointer}
+.acts .yes{background:var(--accent);color:var(--accent-text)}
+.acts .no{background:var(--chip);color:var(--text);border:1px solid var(--line)}
+.claim{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.who2{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.who2 b{font-size:14px}
+.who2 small{color:var(--muted);font-size:11.5px}
+.proof{color:var(--muted);font-size:13px;margin-top:4px;word-break:break-word}
+.pendhead{color:var(--accent);font-weight:700;font-size:12.5px;margin-top:10px}
+label.f{display:block;margin:10px 0 0;font-size:12.5px;color:var(--muted);font-weight:600}
+label.f input,label.f select{
+  display:block;width:100%;margin-top:5px;padding:11px 12px;border-radius:12px;font:inherit;font-size:14px;
+  background:var(--bg);color:var(--text);border:1px solid var(--line);min-height:44px
+}
+label.f input:focus,label.f select:focus{outline:2px solid var(--accent);outline-offset:1px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cost{color:var(--muted);font-size:12.5px;margin-top:10px}
+.cost b{color:var(--text)}
+.step{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.step:last-child{border-bottom:0}
+.step .n1{width:26px;height:26px;flex:0 0 auto;border-radius:9px;background:var(--chip);color:var(--accent);
+  display:grid;place-items:center;font-weight:800;font-size:13px}
+.step b{font-size:14px}
+.tabs button{position:relative}
+.tabs .dot{
+  position:absolute;top:2px;inset-inline-end:12px;min-width:16px;height:16px;border-radius:9px;
+  background:#ff4d4f;color:#fff;font-size:10px;font-weight:800;line-height:16px;text-align:center;padding:0 4px;
+  font-style:normal
+}
 @media (prefers-reduced-motion:reduce){.sk i::after{animation:none}a.open:active,button.open:active{transform:none}}
 </style>
 </head>

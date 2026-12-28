@@ -78,11 +78,9 @@ def main():
 
     # The owner needs points to publish: give a TEST profile enough, and record it
     # as a test grant so the ledger still explains every point it holds.
-    cur.execute("select coalesce(sum(publish_cost),0) as fee, coalesce(min_reward,0) as min_reward,"
-                " coalesce(min_slots,1) as min_slots from (select"
-                " (select value from public.app_settings where key='publish_cost') as publish_cost,"
+    cur.execute("select (select value from public.app_settings where key='publish_cost') as fee,"
                 " (select value from public.app_settings where key='min_reward') as min_reward,"
-                " (select value from public.app_settings where key='min_slots') as min_slots) s")
+                " (select value from public.app_settings where key='min_slots') as min_slots")
     s = cur.fetchone()
     reward = int(s["min_reward"] or 1000)
     slots = max(1, int(s["min_slots"] or 1))

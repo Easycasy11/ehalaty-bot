@@ -55,6 +55,13 @@ def main():
             raise SystemExit("member %s is NOT a test profile: refusing" % code)
         return row
 
+    # Leftovers from an earlier failed run of this same test.
+    cur.execute("delete from public.claims where listing_id in (select id from public.listings"
+                " where title = 'إعلان اختبار التطبيق')")
+    cur.execute("delete from public.points_ledger where listing_id in (select id from public.listings"
+                " where title = 'إعلان اختبار التطبيق')")
+    cur.execute("delete from public.listings where title = 'إعلان اختبار التطبيق'")
+
     owner = profile(owner_code)
     other = profile(other_code)
     print("test profiles: %s (%s pts) and %s (%s pts)"
@@ -120,9 +127,9 @@ def main():
     check("a reward under the minimum is refused by the database rule", cheap.get("ok") is False, cheap)
 
     # ---- a second test profile claims it
-    cur.execute("select public.bot_create_claim(%s, %s, %s) as c",
+    cur.execute("select (public.bot_create_claim(%s, %s, %s)).id as id",
                 (other["id"], listing_id, "اشتركت في البوت وبعت السكرين شوت"))
-    claim_id = cur.fetchone()["c"]["id"]
+    claim_id = cur.fetchone()["id"]
 
     cur.execute("select public.bot_webapp_my_ads(%s) as out", (owner_token,))
     mine = cur.fetchone()["out"]

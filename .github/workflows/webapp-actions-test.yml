@@ -14,6 +14,10 @@ on:
         description: "Second test member that claims (must be is_test)"
         required: true
         default: "1430"
+      keep:
+        description: "1 = leave the paused listing and its pending claim in place"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -35,6 +39,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           OWNER_CODE: ${{ github.event.inputs.owner_code }}
           OTHER_CODE: ${{ github.event.inputs.other_code }}
+          KEEP: ${{ github.event.inputs.keep }}
         run: |
           if [ -z "$DATABASE_URL" ] || [ -z "$TELEGRAM_BOT_TOKEN" ]; then
             echo "::error::DATABASE_URL and TELEGRAM_BOT_TOKEN are both required"

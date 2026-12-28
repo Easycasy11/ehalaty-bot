@@ -158,6 +158,14 @@ def main():
     again = cur.fetchone()["out"]
     check("the same claim cannot be paid twice", again.get("ok") is False, again)
 
+    if os.environ.get("KEEP") == "1":
+        # Leave the listing paused with its claim pending so a screenshot can show
+        # the owner's panel, then a later run with KEEP=0 clears it.
+        cur.execute("update public.listings set status = 'paused' where id = %s", (listing_id,))
+        print("KEEP=1: left listing %s paused with claim %s for a screenshot" % (listing_id, claim_id))
+        print("\n%d checks, %d failed" % (len(FAILS) + 7, len(FAILS)))
+        return
+
     # ---- clean up everything this test made
     cur.execute("delete from public.claims where listing_id = %s", (listing_id,))
     cur.execute("delete from public.points_ledger where listing_id = %s", (listing_id,))

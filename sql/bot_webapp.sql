@@ -148,7 +148,7 @@ begin
   end if;
   select string_agg(k || '=' || (v_pairs ->> k), E'\n' order by k)
     into v_dcs from jsonb_object_keys(v_pairs) as k;
-  if encode(hmac(v_dcs, v_secret, 'sha256'), 'hex') <> v_hash then
+  if encode(hmac(convert_to(v_dcs, 'UTF8'), v_secret, 'sha256'), 'hex') <> v_hash then
     raise exception 'the init data signature does not match';
   end if;
 

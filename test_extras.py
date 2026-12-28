@@ -2158,6 +2158,28 @@ check("28ap a real list of ids comes back unchanged",
       pg_store.PgStore.daily_picks(_PicksStore(["a", "b"]), "u", "2026-12-28") == ["a", "b"])
 check("28aq and a member with no row gets an empty list",
       pg_store.PgStore.daily_picks(_PicksStore([]), "u", "2026-12-28") == [])
+
+
+# A merge leaves the old account behind as an alias. The ranking has to credit the
+# invites to the account they now live in, the way bot_pay_referral pays them.
+_board = _BoardStore()
+_board.contest_leaderboard(bot.CONTEST_START, bot.CONTEST_END)
+_board_sql = _board.calls[0][0]
+check("28ar the ranking resolves a merged inviter to the account it now lives in",
+      "join public.profiles p0 on p0.id = r.inviter_id" in _board_sql
+      and "join public.profiles p on p.id = coalesce(p0.merged_into, p0.id)" in _board_sql,
+      _board_sql[:600])
+check("28as and it counts them under that account, not under the alias",
+      "select p.id as uid" in _board_sql and "r.inviter_id as uid" not in _board_sql,
+      _board_sql[:300])
+try:
+    _webapp_sql = open("sql/bot_webapp.sql", encoding="utf-8").read()
+    _webapp_sql = " ".join(_webapp_sql.split())
+except OSError:
+    _webapp_sql = ""
+check("28at the app's standings follow the merge the same way",
+      "join public.profiles p on p.id = coalesce(p0.merged_into, p0.id)" in _webapp_sql
+      and "select p.id as uid" in _webapp_sql, _webapp_sql[:0] or "bot_webapp.sql not read")
 check("28ai the rule the member reads names the last minute",
       "30/12 11:59" in bot.contest_rule_line(), bot.contest_rule_line())
 

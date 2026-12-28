@@ -508,13 +508,20 @@ class PgStore:
         reads of the same screen. Test accounts are left out before ranking, so
         the places have no gaps. An invite whose invitee carries the inviter's own
         display name (compared with case and spacing normalised) is left out too:
-        that is one person signing up a second account, not a real invite."""
+        that is one person signing up a second account, not a real invite.
+
+        A merged account's invites belong to the account it now lives in, the same
+        way bot_pay_referral pays them: p0 is the inviter as recorded and p is the
+        account that inviter resolved to, so every rule below reads p. Without
+        this an alias left behind by a merge would take a place of its own with
+        zero points while the real account went without."""
         return self._all(
             "with c as ("
-            "  select r.inviter_id as uid, count(*)::int as invites,"
+            "  select p.id as uid, count(*)::int as invites,"
             "         max(coalesce(r.rewarded_at, r.created_at)) as last_at"
             "    from public.referrals r"
-            "    join public.profiles p on p.id = r.inviter_id"
+            "    join public.profiles p0 on p0.id = r.inviter_id"
+            "    join public.profiles p on p.id = coalesce(p0.merged_into, p0.id)"
             "    left join public.profiles ip on ip.id = r.invitee_id"
             "   where r.created_at >= %s and r.created_at < %s"
             "     and r.rewarded_at is not null"

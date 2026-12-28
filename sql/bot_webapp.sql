@@ -251,10 +251,11 @@ begin
       select c.uid, c.invites,
              row_number() over (order by c.invites desc, c.last_at asc, c.uid asc) as place
         from (
-          select r.inviter_id as uid, count(*)::int as invites,
+          select p.id as uid, count(*)::int as invites,
                  max(coalesce(r.rewarded_at, r.created_at)) as last_at
             from public.referrals r
-            join public.profiles p on p.id = r.inviter_id
+            join public.profiles p0 on p0.id = r.inviter_id
+            join public.profiles p on p.id = coalesce(p0.merged_into, p0.id)
             left join public.profiles ip on ip.id = r.invitee_id
            where r.created_at >= p_contest_start
              and r.created_at < p_contest_end

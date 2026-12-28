@@ -223,7 +223,7 @@ function topTab(data) {
   return `<h2>أعلى الأعضاء</h2><div class="card">${rows.map((r) => `
     <div class="row ${r.mine ? "me" : ""} ${r.place === 1 ? "top1" : ""}">
       <span class="place">${r.place}</span>
-      <span class="nm">${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")}</small></span>
+      <span class="nm" dir="auto">${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")}</small></span>
       <span class="val">${num(r.points)}</span>
     </div>`).join("")}</div>`;
 }
@@ -240,7 +240,7 @@ function contestTab(data) {
     ${rows.length ? `<div class="card">${rows.map((r) => `
       <div class="row ${r.mine ? "me" : ""} ${r.place === 1 ? "top1" : ""}">
         <span class="place">${r.place}</span>
-        <span class="nm">${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")}</small></span>
+        <span class="nm" dir="auto">${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")}</small></span>
         <span class="val">${num(r.invites)}</span>
       </div>`).join("")}</div>`
       : `<div class="empty"><span class="ic">🎯</span>مفيش حد دخل الترتيب لسه.<br>ادعي أصحابك — أول مهمة لكل واحد بتعدّ لك.</div>`}

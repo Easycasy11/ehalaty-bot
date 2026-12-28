@@ -41,7 +41,7 @@ body{
   background:linear-gradient(140deg,var(--accent),#7c5cff);color:#fff;font-weight:700;font-size:17px;
 }
 .idn{min-width:0;display:flex;flex-direction:column;gap:2px}
-.name{font-weight:700;font-size:15px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext;text-align:start}
+.name{font-weight:700;font-size:15px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start}
 .code{color:var(--muted);font-size:11.5px}
 .balance{
   font-weight:800;font-size:16px;white-space:nowrap;background:var(--chip);
@@ -121,7 +121,7 @@ a.open:active,button.open:active{transform:scale(.97)}
     <div class="who">
       <div class="avatar" id="avatar">إ</div>
       <div class="idn">
-        <div class="name" id="name">إحالاتي</div>
+        <div class="name" id="name" dir="auto">إحالاتي</div>
         <div class="code" id="code">…</div>
       </div>
     </div>

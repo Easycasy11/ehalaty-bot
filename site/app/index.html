@@ -3,36 +3,147 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0f1720">
 <title>إحالاتي</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="styles.css">
+<!-- Everything the first paint needs is in this file: no stylesheet request,
+     no blocking third-party script. The Telegram SDK is deferred, so the page
+     paints while it is still on the wire. -->
+<link rel="preconnect" href="https://stblxvucvidmbdmqhcnj.supabase.co" crossorigin>
+<link rel="dns-prefetch" href="https://telegram.org">
+<style>
+:root{
+  --bg:#0f1720; --card:#182230; --text:#f2f5f8; --muted:#93a3b5;
+  --accent:#2ea6ff; --accent-text:#04121f; --line:rgba(255,255,255,.09);
+  --ok:#38d39f; --warn:#ffb020; --bad:#ff6b6b; --chip:rgba(255,255,255,.06);
+  --radius:16px; --gap:12px; --pad:14px;
+}
+html[data-scheme="light"]{
+  --bg:#f6f8fa; --card:#ffffff; --text:#0f1b26; --muted:#6b7c8c;
+  --accent:#1f8fff; --accent-text:#ffffff; --line:rgba(15,27,38,.10);
+  --chip:rgba(15,27,38,.05);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+html{background:var(--bg)}
+body{
+  background:var(--bg);color:var(--text);
+  font-family:"Vazirmatn","Noto Naskh Arabic","Segoe UI",Tahoma,system-ui,-apple-system,sans-serif;
+  font-size:15px;line-height:1.55;letter-spacing:0;
+  font-variant-ligatures:normal;-webkit-font-smoothing:antialiased;
+  padding-bottom:calc(78px + env(safe-area-inset-bottom));min-height:100vh;
+}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar-in{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px var(--pad)}
+.who{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.avatar{
+  width:42px;height:42px;border-radius:14px;display:grid;place-items:center;flex:0 0 auto;
+  background:linear-gradient(140deg,var(--accent),#7c5cff);color:#fff;font-weight:700;font-size:17px;
+}
+.idn{min-width:0;display:flex;flex-direction:column;gap:2px}
+.name{font-weight:700;font-size:15px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:start}
+.code{color:var(--muted);font-size:11.5px}
+.balance{
+  font-weight:800;font-size:16px;white-space:nowrap;background:var(--chip);
+  border:1px solid var(--line);border-radius:12px;padding:6px 10px;
+}
+.balance small{color:var(--muted);font-weight:500;font-size:11px;margin-inline-start:3px}
+main{padding:var(--pad);padding-bottom:8px}
+h2{font-size:15px;margin:2px 0 10px;display:flex;align-items:center;gap:6px}
+h2 .n{color:var(--muted);font-weight:500;font-size:12px}
+h3{font-size:13px;margin:18px 0 8px;color:var(--muted);font-weight:600}
+.card{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:12px;margin-bottom:10px;content-visibility:auto;contain-intrinsic-size:auto 96px;
+}
+.card .t{font-weight:700;display:flex;gap:8px;align-items:center;justify-content:space-between}
+.card .t .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:1px 7px;font-weight:600}
+.card .task{color:var(--muted);font-size:13px;margin:6px 0 10px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.reward{font-weight:800;color:var(--accent);white-space:nowrap;font-size:15px}
+.slots{color:var(--muted);font-size:11.5px;margin-top:2px}
+.bar-slots{height:4px;border-radius:4px;background:var(--chip);margin-top:6px;overflow:hidden}
+.bar-slots i{display:block;height:100%;background:var(--accent);border-radius:4px}
+a.open,button.open{
+  background:var(--accent);color:var(--accent-text);text-decoration:none;font-weight:700;
+  border:0;border-radius:12px;min-height:42px;padding:10px 18px;font-size:14px;
+  font-family:inherit;letter-spacing:0;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 14px rgba(46,166,255,.22);
+}
+a.open:active,button.open:active{transform:scale(.97)}
+.mine{color:var(--muted);font-size:12px}
+.row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .place{width:28px;color:var(--muted);font-weight:800;text-align:center}
+.row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.row .nm small{color:var(--muted);font-weight:500}
+.row .val{font-weight:800;white-space:nowrap}
+.row.me{background:rgba(46,166,255,.10);border-radius:12px;padding-inline:8px}
+.row.top1 .place{color:#f5c451}
+.pack .p{font-weight:800}
+.pack .s{color:var(--muted);font-weight:600}
+.note{color:var(--muted);font-size:12px;margin:10px 2px 0;line-height:1.6}
+.empty{color:var(--muted);text-align:center;padding:34px 14px;line-height:1.8}
+.empty .ic{font-size:30px;display:block;margin-bottom:8px;opacity:.85}
+.error{color:var(--bad);text-align:center;padding:28px 14px;line-height:1.8}
+.error .ic{font-size:30px;display:block;margin-bottom:8px}
+.retry{margin-top:14px}
+.tabs{
+  position:fixed;bottom:0;inset-inline:0;display:grid;grid-template-columns:repeat(5,1fr);gap:2px;
+  background:var(--card);border-top:1px solid var(--line);
+  padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:6;
+}
+.tabs button{
+  background:none;border:0;color:var(--muted);font:inherit;font-size:11px;letter-spacing:0;
+  display:grid;gap:3px;justify-items:center;padding:6px 0;min-height:48px;border-radius:12px;cursor:pointer;
+}
+.tabs button span{font-size:19px;line-height:1}
+.tabs button.on{color:var(--accent);font-weight:700;background:var(--chip)}
+.sk{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px;margin-bottom:10px}
+.sk i{display:block;height:11px;border-radius:6px;background:var(--chip);margin-bottom:8px;overflow:hidden;position:relative}
+.sk i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--line),transparent);animation:sh 1.1s infinite}
+.sk i:nth-child(2){width:70%}
+.sk i:nth-child(3){width:45%;margin-bottom:0}
+@keyframes sh{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+.toast{
+  position:fixed;inset-inline:14px;bottom:calc(84px + env(safe-area-inset-bottom));
+  background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:12px;
+  padding:10px 12px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:7;text-align:center;
+}
+.more{display:block;width:100%;margin:2px 0 6px;background:var(--chip);border:1px solid var(--line);
+  color:var(--text);font:inherit;font-weight:600;border-radius:12px;min-height:44px;padding:10px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.sk i::after{animation:none}a.open:active,button.open:active{transform:none}}
+</style>
 </head>
 <body>
 <header class="bar">
   <div class="bar-in">
     <div class="who">
       <div class="avatar" id="avatar">إ</div>
-      <div>
+      <div class="idn">
         <div class="name" id="name">إحالاتي</div>
         <div class="code" id="code">…</div>
       </div>
     </div>
-    <div class="balance"><span id="points">…</span> <small>نقطة</small></div>
+    <div class="balance"><span id="points">…</span><small>نقطة</small></div>
   </div>
 </header>
 
-<main id="main">
-  <section class="loading" id="loading">لحظة…</section>
+<main id="main" aria-live="polite">
+  <div class="sk"><i></i><i></i><i></i></div>
+  <div class="sk"><i></i><i></i><i></i></div>
+  <div class="sk"><i></i><i></i><i></i></div>
 </main>
 
 <nav class="tabs" id="tabs" hidden>
-  <button data-tab="ads" class="on"><span>📣</span>الإعلانات</button>
-  <button data-tab="me"><span>💰</span>رصيدي</button>
-  <button data-tab="top"><span>🏆</span>TOP</button>
-  <button data-tab="contest"><span>🎯</span>المسابقة</button>
-  <button data-tab="buy"><span>🪙</span>شراء نقاط</button>
+  <button data-tab="ads" class="on" aria-label="الإعلانات"><span>📣</span>الإعلانات</button>
+  <button data-tab="me" aria-label="رصيدي"><span>💰</span>رصيدي</button>
+  <button data-tab="top" aria-label="أعلى الأعضاء"><span>🏆</span>TOP</button>
+  <button data-tab="contest" aria-label="المسابقة"><span>🎯</span>المسابقة</button>
+  <button data-tab="buy" aria-label="شراء نقاط"><span>🪙</span>شراء نقاط</button>
 </nav>
 
-<script src="app.js"></script>
+<script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+<script defer src="app.js"></script>
 </body>
 </html>

@@ -159,6 +159,10 @@ def main():
     check("the same claim cannot be paid twice", again.get("ok") is False, again)
 
     if os.environ.get("KEEP") == "1":
+        third = profile(other_code + 1)
+        cur.execute("select (public.bot_create_claim(%s, %s, %s)).id as id",
+                    (third["id"], listing_id, "عملت المهمة وبعت السكرين شوت"))
+        print("a second waiting claim from test profile %s: %s" % (third["member_code"], cur.fetchone()["id"]))
         # Leave the listing paused with its claim pending so a screenshot can show
         # the owner's panel, then a later run with KEEP=0 clears it.
         cur.execute("update public.listings set status = 'paused' where id = %s", (listing_id,))

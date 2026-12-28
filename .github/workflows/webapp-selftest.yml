@@ -1,0 +1,122 @@
+name: webapp-selftest
+
+# End-to-end check of the Mini App sign-in, against a TEST profile only.
+#
+# It derives the same key Telegram uses, builds a real initData payload for a
+# test member, signs it, and calls the app's own functions with it. A profile
+# that is not marked is_test is refused outright, so no real member is touched.
+#
+# Dispatch only.
+on:
+  workflow_dispatch:
+    inputs:
+      member_code:
+        description: "Test member code (must be a test profile)"
+        required: true
+        default: "1429"
+      telegram_id:
+        description: "A made-up Telegram id to link to that test profile"
+        required: true
+        default: "999000001"
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: sign in as the test member
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          MEMBER_CODE: ${{ github.event.inputs.member_code }}
+          TG_ID: ${{ github.event.inputs.telegram_id }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$TELEGRAM_BOT_TOKEN" ]; then
+            echo "::error::DATABASE_URL and TELEGRAM_BOT_TOKEN are both required"
+            exit 1
+          fi
+          pip install --quiet psycopg2-binary
+          python - <<'PY'
+          import hashlib
+          import hmac
+          import json
+          import os
+          import time
+          import urllib.parse
+
+          import psycopg2
+          import psycopg2.extras
+
+          token = os.environ["TELEGRAM_BOT_TOKEN"].strip()
+          code = int(os.environ["MEMBER_CODE"])
+          tg_id = int(os.environ["TG_ID"])
+          key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+
+          conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=15)
+          conn.autocommit = True
+          cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+
+          cur.execute("select id, member_code, display_name, points, coalesce(is_test,false) as is_test"
+                      " from public.profiles where member_code = %s", (code,))
+          profile = cur.fetchone()
+          if not profile:
+              raise SystemExit("no member with code %s" % code)
+          if not profile["is_test"]:
+              raise SystemExit("member %s is NOT a test profile: refusing" % code)
+          print("test profile: %s · %s · %s points"
+                % (profile["member_code"], profile["display_name"], profile["points"]))
+
+          cur.execute("select public.bot_webapp_secret_set(%s) as ok", (key.hex(),))
+          print("key stored:", cur.fetchone()["ok"])
+
+          cur.execute("insert into public.bot_links (telegram_id, user_id, telegram_username)"
+                      " values (%s, %s, %s) on conflict (telegram_id) do update"
+                      " set user_id = excluded.user_id", (tg_id, profile["id"], "ehalaty_selftest"))
+          print("linked telegram id %s to the test profile" % tg_id)
+
+          user = json.dumps({"id": tg_id, "first_name": "Selftest", "username": "ehalaty_selftest",
+                             "language_code": "ar"}, separators=(",", ":"))
+          pairs = {
+              "query_id": "AA" + hashlib.sha1(str(tg_id).encode()).hexdigest()[:14],
+              "user": user,
+              "auth_date": str(int(time.time())),
+          }
+          dcs = "\n".join("%s=%s" % (k, pairs[k]) for k in sorted(pairs))
+          digest = hmac.new(key, dcs.encode(), hashlib.sha256).hexdigest()
+          init_data = urllib.parse.urlencode({**pairs, "hash": digest})
+          print("init data length:", len(init_data))
+          print("INITDATA:", init_data)
+
+          cur.execute("select public.bot_webapp_auth(%s) as out", (init_data,))
+          auth = cur.fetchone()["out"]
+          print("auth ok:", auth.get("ok"), "| error:", auth.get("error"))
+          if not auth.get("ok"):
+              raise SystemExit("the app refused a correctly signed payload")
+          print("me:", auth.get("me"))
+          session = auth["token"]
+
+          cur.execute("select public.bot_webapp_data(%s) as out", (session,))
+          data = cur.fetchone()["out"]
+          print("data ok:", data.get("ok"))
+          print("ads:", len(data.get("ads") or []),
+                "| doable:", len([a for a in (data.get("ads") or [])
+                                  if not a["mine"] and not a["claimed"] and a["slots_left"] > 0]),
+                "| top:", len(data.get("top") or []),
+                "| contest:", len(data.get("contest") or []),
+                "| packs:", len(data.get("packs") or []))
+          print("contest window:", data.get("contest_window"))
+
+          try:
+              cur.execute("select public.bot_webapp_auth(%s) as out",
+                          (init_data.replace("&hash=", "&hash=0"),))
+              print("PROBLEM: a tampered signature was accepted")
+          except Exception as exc:
+              print("a tampered signature is refused:", str(exc).strip().splitlines()[0])
+          PY

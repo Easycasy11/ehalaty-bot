@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>إحالاتي</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <div class="who">
+      <div class="avatar" id="avatar">إ</div>
+      <div>
+        <div class="name" id="name">إحالاتي</div>
+        <div class="code" id="code">…</div>
+      </div>
+    </div>
+    <div class="balance"><span id="points">…</span> <small>نقطة</small></div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="loading" id="loading">لحظة…</section>
+</main>
+
+<nav class="tabs" id="tabs" hidden>
+  <button data-tab="ads" class="on"><span>📣</span>الإعلانات</button>
+  <button data-tab="me"><span>💰</span>رصيدي</button>
+  <button data-tab="top"><span>🏆</span>TOP</button>
+  <button data-tab="contest"><span>🎯</span>المسابقة</button>
+  <button data-tab="buy"><span>🪙</span>شراء نقاط</button>
+</nav>
+
+<script src="app.js"></script>
+</body>
+</html>

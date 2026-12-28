@@ -831,4 +831,5 @@ EN.update({
         "🎉 <b>Your first task is done</b>\n\nYou now have <b>%s points</b>. You can spend them on your own ad: publish your channel, group or bot, and other members do the task.",
     "➕ اعمل إعلانك":
         "➕ Create your ad",
+    "🌐 التطبيق": "🌐 App",
 })

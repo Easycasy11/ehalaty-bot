@@ -1,0 +1,41 @@
+name: miniapp-deploy
+
+# Publishes miniapp/ to its own surge domain. Dispatch only: a published page is
+# member-reachable, so it goes out when someone decides it should.
+#
+# The old easy-cash-app.surge.sh page is registered in BotFather as the bot's
+# menu button, so publishing there would change what every member sees the moment
+# they tap it. That is why the default target here is a separate domain and the
+# BotFather button is left alone until it is pointed at the new app on purpose.
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "Surge domain to publish to"
+        required: true
+        default: "ehalaty-app.surge.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: deploy
+        env:
+          SURGE_TOKEN: ${{ secrets.SURGE_TOKEN }}
+          SURGE_LOGIN: ${{ secrets.SURGE_LOGIN }}
+          DOMAIN: ${{ github.event.inputs.domain }}
+        run: |
+          if [ -z "$SURGE_TOKEN" ]; then
+            echo "::error::SURGE_TOKEN secret is missing, so nothing can be published"
+            exit 1
+          fi
+          npx --yes surge ./miniapp "$DOMAIN"
+          echo "published: https://$DOMAIN/"

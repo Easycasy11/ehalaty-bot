@@ -648,6 +648,24 @@ def back_row():
     return [{"text": tr("🏠 القائمة"), "callback_data": "menu"}]
 
 
+# The Mini App: the same sections as a page inside Telegram. Telegram accepts a
+# web_app button only in a member's own chat, so the row is added there and
+# never to a keyboard a group can see.
+WEBAPP_URL = "https://easy-cash-app.surge.sh/"
+
+
+def webapp_url():
+    try:
+        url = (store.setting_text("miniapp_url") or "").strip()
+    except Exception:
+        url = ""
+    return url if url.startswith("https://") else WEBAPP_URL
+
+
+def webapp_row():
+    return [{"text": tr("🌐 التطبيق"), "web_app": {"url": webapp_url()}}]
+
+
 def pager(kind, page, pages, prefix="list"):
     """⬅️ 1 / 3 ➡️ — the arrows only appear when they lead somewhere."""
     row = []
@@ -802,10 +820,13 @@ def show_menu(chat_id, tg_user, message_id=None):
     if not profile:
         return
     text = welcome(profile)
+    kb = main_menu()
+    if chat_id > 0:          # a private chat: the app button is allowed here
+        kb = kb + [webapp_row()]
     if message_id:
-        edit(chat_id, message_id, text, main_menu())
+        edit(chat_id, message_id, text, kb)
     else:
-        send(chat_id, text, main_menu())
+        send(chat_id, text, kb)
 
 
 def show_section(chat_id, message_id, kind, tg_user, page=0, q=None):

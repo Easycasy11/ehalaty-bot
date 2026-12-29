@@ -1246,6 +1246,69 @@ def _claim_prompt(chat_id, tg_user, listing_id, message_id=None):
          [[{"text": tr("إلغاء"), "callback_data": "cancel"}]])
 
 
+VERIFY = {"chat": {}}   # listing id -> (chat id or None, when it was resolved)
+VERIFY_TTL = 1800
+
+
+def verify_chat_for(listing):
+    """The chat id behind an ad when the bot is an administrator there, else None.
+
+    Resolved once per listing every half hour, not once per claim, so a busy ad
+    never turns into a stream of getChat/getChatMember calls."""
+    lid = (listing or {}).get("id")
+    if not lid:
+        return None
+    now = time.time()
+    cached = VERIFY["chat"].get(lid)
+    if cached and now - cached[1] < VERIFY_TTL:
+        return cached[0]
+    try:
+        cid = refresh_chat(listing)
+    except Exception as exc:
+        log.error("verify: could not resolve the chat for listing %s: %s", lid, exc)
+        cid = None
+    VERIFY["chat"][lid] = (cid, now)
+    return cid
+
+
+def auto_verify_claim(listing, tg_user):
+    """Ask Telegram whether the member is really inside the ad's channel or group.
+
+    Returns (status, chat, detail) with status 'member' or 'not_member', or None when
+    there is nothing to check: a bot ad, an ad with no channel link, or a bot that is
+    not an administrator there -- Telegram gives no answer then, and the proof stays
+    a photo. One getChatMember for the member and nothing else."""
+    if (listing or {}).get("type") not in ("channel", "group"):
+        return None
+    tg_id = (tg_user or {}).get("id")
+    if not tg_id:
+        return None
+    cid = verify_chat_for(listing)
+    if not cid:
+        return None
+    member = call("getChatMember", chat_id=cid, user_id=tg_id)
+    if member is None:
+        return None
+    status = (member or {}).get("status")
+    ok = status in ("member", "administrator", "creator") or (
+        status == "restricted" and bool((member or {}).get("is_member")))
+    return ("member" if ok else "not_member", str(cid), status)
+
+
+def notify_admins(text, keyboard=None):
+    """Tell the bot's administrator something that needs a person."""
+    try:
+        row = store.admin_telegram_id()
+    except StoreError as exc:
+        log.error("admin_telegram_id failed: %s", exc)
+        return False
+    tg = (row or {}).get("telegram_id") if isinstance(row, dict) else row
+    if not tg:
+        return False
+    send(tg, text, keyboard)
+    return True
+
+
 def submit_proof(chat_id, tg_user, text, photo_file_id=None):
     session = SESSIONS.get(chat_id) or {}
     listing_id = session.get("listing_id")
@@ -1287,13 +1350,67 @@ def submit_proof(chat_id, tg_user, text, photo_file_id=None):
         SESSIONS.pop(chat_id, None)
         return True
     SESSIONS.pop(chat_id, None)
-    send(chat_id, claim_received_text(), claim_received_keyboard())
+    # Ask Telegram itself whether the member is there, and keep the answer with the
+    # claim so the owner reads a verdict instead of a screenshot.
+    try:
+        listing = store.listing(listing_id)
+    except StoreError as exc:
+        log.error("could not read listing %s for the check: %s", listing_id, exc)
+        listing = None
+    check = None
+    if listing:
+        try:
+            check = auto_verify_claim(listing, tg_user)
+        except Exception as exc:
+            log.error("auto verify failed for claim %s: %s", claim.get("id"), exc)
+    if check:
+        status, chat, detail = check
+        try:
+            store.set_claim_check(claim["id"], status, chat, detail)
+            claim["check_status"] = status
+            log.info("claim %s: telegram check -> %s (%s in %s)",
+                     claim.get("id"), status, detail, chat)
+        except StoreError as exc:
+            log.error("could not store the check for claim %s: %s", claim.get("id"), exc)
+    paid = False
+    if claim.get("check_status") == "member" and int(limits.get("verify_auto_pay") or 0) == 1:
+        try:
+            store.auto_approve_now(claim["id"])
+            paid = True
+            log.info("claim %s paid on the spot: the check passed and verify_auto_pay is on",
+                     claim.get("id"))
+        except StoreError as exc:
+            log.error("instant pay failed for claim %s: %s", claim.get("id"), exc)
+    if claim.get("check_status") == "not_member":
+        notify_admins(tr("⚠️ <b>إثبات محتاج مراجعة</b>\n\n"
+                         "الإعلان: «%s»\n"
+                         "العضو: %s (#%s)\n"
+                         "فحص تيليجرام: مش موجود في المكان المطلوب (%s).\n"
+                         "الإثبات: %s")
+                      % (html.escape(listing.get("title") if listing else ""),
+                         html.escape(profile.get("display_name") or tr("عضو")),
+                         profile.get("member_code") or "-",
+                         html.escape(str(claim.get("check_chat") or "")),
+                         html.escape((claim.get("proof_text") or "")[:300])))
+    send(chat_id, claim_received_text(claim, paid=paid), claim_received_keyboard())
     notify_new_claim(claim, profile)
     return True
 
 
-def claim_received_text():
+def claim_received_text(claim=None, paid=False):
     """The confirmation a member gets the moment their proof is stored."""
+    status = (claim or {}).get("check_status")
+    if paid:
+        return tr("✅ <b>اتحققنا من المهمة واتقبلت على طول</b>\n\n"
+                  "لقيتك فعلاً في المكان المطلوب على تيليجرام، فالمكافأة اتحولت لرصيدك.")
+    if status == "member":
+        return tr("✅ <b>وصلنا إثباتك واتحققنا منه</b>\n\n"
+                  "لقيتك فعلاً في المكان المطلوب على تيليجرام. صاحب الإعلان عنده ٢٤ ساعة يراجع، "
+                  "ولو مامراجعش بيتوافق تلقائيًا والنقاط بتتحول لك.")
+    if status == "not_member":
+        return tr("📥 <b>وصلنا إثباتك</b>\n\n"
+                  "الفحص التلقائي مالقاش حسابك جوه المكان المطلوب، فطلبك اتحول لمراجعة المسؤول "
+                  "بدل الموافقة التلقائية.")
     return tr("✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. "
               "ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتتحول لك.")
 
@@ -1354,6 +1471,12 @@ def notify_new_claim(claim, profile):
                % (html.escape(listing.get("title") or ""), name,
                   html.escape((claim.get("proof_text") or "")[:600]),
                   listing.get("reward_points", 0)))
+    status = claim.get("check_status") or ""
+    if status == "member":
+        caption += "\n" + tr("🔎 فحص تيليجرام: العضو موجود في القناة/الجروب (تم التحقق تلقائيًا).")
+    elif status == "not_member":
+        caption += "\n" + tr("⚠️ فحص تيليجرام: العضو مش موجود في القناة/الجروب — راجع الإثبات "
+                              "قبل الموافقة. (الموافقة التلقائية متوقفة على الطلب ده)")
     kb = [[{"text": tr("✅ موافقة"), "callback_data": "rvok:%s" % claim["id"]},
            {"text": tr("❌ رفض"), "callback_data": "rvno:%s" % claim["id"]}]]
     image = claim.get("proof_image_path") or ""

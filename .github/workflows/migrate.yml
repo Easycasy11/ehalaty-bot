@@ -28,6 +28,7 @@ on:
       - "sql/bot_daily.sql"
       - "sql/bot_webapp.sql"
       - "sql/hold_cover.sql"
+      - "sql/claim_check.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -74,3 +75,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp_actions.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/hold_cover.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/claim_check.sql

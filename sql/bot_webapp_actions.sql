@@ -53,7 +53,9 @@ begin
                       'claimant_code', p.member_code,
                       'at', c.created_at,
                       'proof', c.proof_text,
-                      'has_image', (c.proof_image_path is not null)) order by c.created_at)
+                      'has_image', (c.proof_image_path is not null),
+                      'check', c.check_status,
+                      'check_at', c.check_at) order by c.created_at)
                from public.claims c
                join public.profiles p on p.id = c.claimant_id
               where c.listing_id = l.id and c.status = 'pending_review'), '[]'::jsonb)

@@ -86,6 +86,7 @@ class PgStore:
             "min_reward": int(self.setting("min_reward", 0) or 0),
             "min_slots": int(self.setting("min_slots", 1) or 1),
             "auto_approve_hours": int(self.setting("auto_approve_hours", 24) or 24),
+            "verify_auto_pay": int(self.setting("verify_auto_pay", 0) or 0),
         }
 
     # ---------- people ----------
@@ -293,9 +294,19 @@ class PgStore:
         return self._one(
             "select c.id, c.listing_id, c.claimant_id, c.status, c.proof_text, c.proof_image_path,"
             " c.created_at, c.reviewed_at, c.left_reported_at, c.clawback_points,"
+            " c.check_status, c.check_at, c.check_chat, c.check_detail,"
             " l.owner_id, l.title, l.reward_points, l.status as listing_status, p.display_name, p.points as claimant_points"
             " from public.claims c join public.listings l on l.id = c.listing_id"
             " join public.profiles p on p.id = c.claimant_id where c.id = %s", (claim_id,))
+
+    def set_claim_check(self, claim_id, status, chat=None, detail=None):
+        """Record what Telegram answered about this claim, with its time."""
+        return self._one("select * from public.bot_claim_check(%s, %s, %s, %s)",
+                         (claim_id, status, chat, detail))
+
+    def auto_approve_now(self, claim_id):
+        """Pay a claim the automatic check passed, with the site's own approve_claim()."""
+        return self._one("select * from public.auto_approve_claim_now(%s)", (claim_id,))
 
     def approve_claim(self, claim_id, actor_id):
         return self._one("select * from public.bot_approve_claim(%s, %s)", (claim_id, actor_id))

@@ -240,6 +240,8 @@ function claimRow(l, c) {
         <b dir="auto">${esc(c.claimant || "عضو")}</b>
         <small>#${esc(c.claimant_code || "")} · ${esc(when(c.at))}</small>
       </div>
+      ${c.check === "member" ? `<div class="check ok">🔎 فحص تيليجرام: العضو موجود في القناة/الجروب</div>` : ""}
+      ${c.check === "not_member" ? `<div class="check bad">⚠️ فحص تيليجرام: العضو مش موجود — راجع الإثبات</div>` : ""}
       ${c.proof ? `<div class="proof" dir="auto">${esc(c.proof)}</div>` : ""}
       <div class="acts">
         <button class="yes" data-claim="${esc(c.id)}" data-act="yes">موافقة</button>

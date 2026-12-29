@@ -21,7 +21,8 @@ def next_id(prefix):
 class FakeStore:
     def limits(self):
         return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 1000, "max_listings": 5,
-                "promo_reward": 50, "referral_cap": 0, "min_reward": 1000, "min_slots": 10}
+                "promo_reward": 50, "referral_cap": 0, "min_reward": 1000, "min_slots": 10,
+                "verify_auto_pay": 0}
 
     def ensure_user(self, tg_id, username=None, first_name=None):
         uid = "u%s" % tg_id
@@ -144,7 +145,8 @@ class FakeStore:
         CLAIMS[cid] = {"id": cid, "listing_id": listing_id, "claimant_id": user_id,
                        "status": "pending_review", "proof_text": proof, "proof_image_path": image,
                        "created_at": "now", "reviewed_at": None, "left_reported_at": None,
-                       "clawback_points": 0}
+                       "clawback_points": 0, "check_status": None, "check_chat": None,
+                       "check_at": None}
         row["slots_taken"] += 1
         if row["slots_taken"] >= row["slots_total"]:
             row["status"] = "completed"
@@ -157,6 +159,16 @@ class FakeStore:
                  listing_status=row["status"], display_name="عضو",
                  claimant_points=POINTS[c["claimant_id"]])
         return c
+
+    def set_claim_check(self, claim_id, status, chat=None, detail=None):
+        c = CLAIMS[claim_id]
+        c["check_status"] = status
+        c["check_chat"] = chat
+        c["check_at"] = "now"
+        return dict(c)
+
+    def auto_approve_now(self, claim_id):
+        return self.approve_claim(claim_id, None)
 
     def approve_claim(self, claim_id, actor_id):
         c = CLAIMS[claim_id]
@@ -246,9 +258,19 @@ class FakeStore:
         return "ok"
 
 
+CHATS = {}    # "@handle" -> {"id": -100777, "title": "..."}
+MEMBERS = {}  # (numeric chat id, telegram id) -> status
+
+
 def fake_call(method, **payload):
+    if method == "getChat":
+        return CHATS.get(payload.get("chat_id"))
     if method == "getChatMember":
-        status = MEMBERSHIP.get(payload.get("chat_id"), "left")
+        cid = payload.get("chat_id")
+        if (cid, payload.get("user_id")) in MEMBERS:
+            return {"status": MEMBERS[(cid, payload.get("user_id"))],
+                    "user": {"id": payload.get("user_id")}}
+        status = MEMBERSHIP.get(cid, "left")
         if status is None:
             return None  # bot is not an admin there
         return {"status": status, "user": {"id": payload.get("user_id")}}
@@ -276,7 +298,7 @@ RESULTS = []
 
 
 def check(name, ok, detail=""):
-    RESULTS.append((name, ok, detail))
+    RESULTS.append((name, ok, detail if isinstance(detail, str) else str(detail)))
 
 
 def texts(since=0):
@@ -531,6 +553,72 @@ def run():
     bot.store.set_listing_status(_full["id"], "u900001", "paused")
     check("6h an ad paid in full still refunds in full",
           POINTS["u900001"] == 2000, "balance=%s" % POINTS["u900001"])
+
+    # ------------------ the automatic check of a proof against Telegram
+    # A channel ad the bot is an administrator in: Telegram answers whether the
+    # member is really there, the answer is stored with its time, the owner reads
+    # it as evidence, and a member Telegram says is missing goes to a human instead
+    # of the 24-hour automatic approval.
+    who = lambda n: {"id": n}
+    bot.BOT_ID["value"] = 999
+    CHATS["@checkchan"] = {"id": -100777, "title": "قناة الفحص"}
+    MEMBERS[(-100777, 999)] = "administrator"
+    LISTINGS.append({"id": "lcheck1", "title": "قناة الفحص", "type": "channel",
+                     "telegram_ref": "https://t.me/checkchan", "required_action": "اشترك",
+                     "reward_points": 100, "status": "active", "owner_id": "u900001",
+                     "held_points": 500, "paid_points": 500, "slots_total": 5,
+                     "slots_taken": 0, "is_permanent": False, "is_pinned": False, "note": None})
+
+    POINTS["u900006"] = 100
+    MEMBERS[(-100777, 900006)] = "member"
+    cb("claim:lcheck1", who(900006))
+    t = msg("اشتركت في القناة وبعتت السكرين", who(900006))
+    c7 = [c for c in CLAIMS.values() if c["claimant_id"] == "u900006"][0]
+    check("7a a channel proof is checked against Telegram and the verdict is stored",
+          c7.get("check_status") == "member" and c7.get("check_chat") == "-100777", str(c7))
+    check("7b the member is told the check passed", "اتحققنا" in t, t[:200])
+    check("7c the owner sees the check next to the proof",
+          "فحص تيليجرام: العضو موجود" in "\n".join(OUT), "\n".join(OUT)[-400:])
+    check("7d nothing is paid while verify_auto_pay is off", POINTS["u900006"] == 100, POINTS["u900006"])
+
+    POINTS["u900007"] = 100
+    MEMBERS[(-100777, 900007)] = "left"
+    cb("claim:lcheck1", who(900007))
+    t = msg("اشتركت خلاص", who(900007))
+    c8 = [c for c in CLAIMS.values() if c["claimant_id"] == "u900007"][0]
+    check("7e a member Telegram says is not there is recorded as not_member",
+          c8.get("check_status") == "not_member", str(c8))
+    check("7f and the member is told a person will review it", "مراجعة المسؤول" in t, t[:220])
+    check("7g the admin gets that claim to review",
+          "إثبات محتاج مراجعة" in "\n".join(OUT), "\n".join(OUT)[-400:])
+
+    bot.limits["verify_auto_pay"] = 1
+    POINTS["u900008"] = 100
+    MEMBERS[(-100777, 900008)] = "member"
+    cb("claim:lcheck1", who(900008))
+    t = msg("اشتركت", who(900008))
+    check("7h with verify_auto_pay on a passing check pays at once",
+          POINTS["u900008"] == 200, (POINTS["u900008"], t[:160]))
+    check("7i and the member is told it was accepted right away", "اتقبلت على طول" in t, t[:160])
+    bot.limits["verify_auto_pay"] = 0
+
+    # the bot is only a member there, not an administrator: no answer from
+    # Telegram, so nothing is recorded and the proof stays a photo
+    CHATS["@noadminchan"] = {"id": -100888, "title": "قناة مش أدمن"}
+    MEMBERS[(-100888, 999)] = "member"
+    LISTINGS.append({"id": "lcheck2", "title": "قناة مش أدمن", "type": "channel",
+                     "telegram_ref": "https://t.me/noadminchan", "required_action": "اشترك",
+                     "reward_points": 100, "status": "active", "owner_id": "u900001",
+                     "held_points": 500, "paid_points": 500, "slots_total": 5,
+                     "slots_taken": 0, "is_permanent": False, "is_pinned": False, "note": None})
+    POINTS["u900009"] = 100
+    MEMBERS[(-100888, 900009)] = "member"
+    cb("claim:lcheck2", who(900009))
+    t = msg("اشتركت", who(900009))
+    c9 = [c for c in CLAIMS.values() if c["claimant_id"] == "u900009"][0]
+    check("7j with the bot not an admin there is no verdict and the proof stands",
+          c9.get("check_status") in (None, ""), str(c9))
+    check("7k and the member gets the usual 24-hour answer", "٢٤ ساعة" in t, t[:200])
 
     # ------------------------------------------------- keyboard shapes
     # Telegram answers 400 "expected an Array of InlineKeyboardButton" to a flat

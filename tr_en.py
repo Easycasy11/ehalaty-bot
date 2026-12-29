@@ -832,4 +832,16 @@ EN.update({
     "➕ اعمل إعلانك":
         "➕ Create your ad",
     "🌐 التطبيق": "🌐 App",
+    '✅ <b>اتحققنا من المهمة واتقبلت على طول</b>\n\nلقيتك فعلاً في المكان المطلوب على تيليجرام، فالمكافأة اتحولت لرصيدك.':
+        '✅ <b>We checked the task and accepted it right away</b>\n\nWe found you in the place the ad asks for on Telegram, so the reward went straight to your balance.',
+    '✅ <b>وصلنا إثباتك واتحققنا منه</b>\n\nلقيتك فعلاً في المكان المطلوب على تيليجرام. صاحب الإعلان عنده ٢٤ ساعة يراجع، ولو مامراجعش بيتوافق تلقائيًا والنقاط بتتحول لك.':
+        "✅ <b>We got your proof and checked it</b>\n\nWe found you in the place the ad asks for on Telegram. The ad's owner has 24 hours to review it, and if they do not, it is approved automatically and the points go to you.",
+    '📥 <b>وصلنا إثباتك</b>\n\nالفحص التلقائي مالقاش حسابك جوه المكان المطلوب، فطلبك اتحول لمراجعة المسؤول بدل الموافقة التلقائية.':
+        '📥 <b>We got your proof</b>\n\nThe automatic check did not find your account inside the place the ad asks for, so your request went to the administrator for review instead of automatic approval.',
+    '🔎 فحص تيليجرام: العضو موجود في القناة/الجروب (تم التحقق تلقائيًا).':
+        '🔎 Telegram check: the member is inside the channel/group (verified automatically).',
+    '⚠️ فحص تيليجرام: العضو مش موجود في القناة/الجروب — راجع الإثبات قبل الموافقة. (الموافقة التلقائية متوقفة على الطلب ده)':
+        '⚠️ Telegram check: the member is NOT inside the channel/group — check the proof before approving. (Automatic approval is paused for this request)',
+    '⚠️ <b>إثبات محتاج مراجعة</b>\n\nالإعلان: «%s»\nالعضو: %s (#%s)\nفحص تيليجرام: مش موجود في المكان المطلوب (%s).\nالإثبات: %s':
+        '⚠️ <b>A proof needs a review</b>\n\nAd: «%s»\nMember: %s (#%s)\nTelegram check: not inside the place the ad asks for (%s).\nProof: %s',
 })

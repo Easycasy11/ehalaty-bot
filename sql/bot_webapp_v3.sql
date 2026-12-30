@@ -22,6 +22,7 @@ declare
   v_user uuid := public.bot_webapp_user(p_token);
   v_owner uuid;
   v_status text;
+  v_counted boolean := false;
 begin
   if v_user is null then return jsonb_build_object('ok', false, 'error', 'session'); end if;
   select owner_id, status::text into v_owner, v_status
@@ -29,10 +30,17 @@ begin
   if v_owner is null then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   if v_owner = v_user then return jsonb_build_object('ok', true, 'counted', false); end if;
   if v_status <> 'active' then return jsonb_build_object('ok', true, 'counted', false); end if;
-  insert into public.bot_listing_opens (listing_id, user_id)
-  values (p_listing, v_user)
-  on conflict (listing_id, user_id) do nothing;
-  return jsonb_build_object('ok', true, 'counted', true);
+  -- counted says whether this tap added a new member to the ad's number, so a
+  -- second tap from the same member answers false and the owner's figure never
+  -- moves twice for one person.
+  with ins as (
+    insert into public.bot_listing_opens (listing_id, user_id)
+    values (p_listing, v_user)
+    on conflict (listing_id, user_id) do nothing
+    returning 1
+  )
+  select exists (select 1 from ins) into v_counted;
+  return jsonb_build_object('ok', true, 'counted', v_counted);
 end;
 $fn$;
 

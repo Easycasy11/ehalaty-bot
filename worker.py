@@ -171,6 +171,10 @@ def sweep_forever():
         except Exception:
             log.exception("weekly contest crashed")
         try:
+            bot.slots_alert_sweep()
+        except Exception:
+            log.exception("slot alert sweep crashed")
+        try:
             bot.notice_sweep()
         except Exception:
             log.exception("notice sweep crashed")

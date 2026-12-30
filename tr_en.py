@@ -852,4 +852,6 @@ EN.update({
         '✨ <b>%s points</b> were added to your balance.',
     'افتح التطبيق تشوف التفاصيل.':
         'Open the app to see the details.',
+    '⏳ <b>أماكن إعلانك «%s» قربت تخلص</b>\n\nفاضل <b>%s</b> من %s مكان. زوّد المكافأة أو زوّد الأماكن من «إعلاناتي» قبل ما الإعلان يقف.':
+        '⏳ <b>The places on «%s» are almost gone</b>\n\n<b>%s</b> of %s places left. Raise the reward or add places from «My ads» before the ad stops.',
 })

@@ -300,6 +300,14 @@ class PgStore:
             " from public.claims c join public.listings l on l.id = c.listing_id"
             " join public.profiles p on p.id = c.claimant_id where c.id = %s", (claim_id,))
 
+    def slot_alerts_due(self, limit=100):
+        """Ads whose places are about to run out, and whose owner has not been told lately."""
+        return self._all("select listing_id, owner_id, title, slots_left, slots_total, reward"
+                         " from public.bot_slot_alerts_due(%s)", (int(limit),))
+
+    def mark_slot_alert(self, listing_id, slots_left):
+        self._exec("select public.bot_slot_alert_mark(%s, %s)", (listing_id, int(slots_left)))
+
     def notice_due(self, hours=6, limit=200):
         """Members worth a short notice now: points arrived, or proofs waiting on them."""
         return self._all("select user_id, credits, credit_points, waiting"

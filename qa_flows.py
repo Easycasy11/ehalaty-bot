@@ -160,6 +160,12 @@ class FakeStore:
                  claimant_points=POINTS[c["claimant_id"]])
         return c
 
+    def slot_alerts_due(self, limit=100):
+        return NOTICE.pop("slots", [])
+
+    def mark_slot_alert(self, listing_id, slots_left):
+        NOTICE.setdefault("slot_marked", []).append((str(listing_id), slots_left))
+
     def notice_due(self, hours=6, limit=200):
         # the database hands a member back only while they are outside the window
         return NOTICE.pop("due", [])
@@ -645,6 +651,20 @@ def run():
     before = len(OUT)
     told = bot.notice_sweep()
     check("8d a member with nothing new is left alone", told == 0 and texts(before) == "", texts(before)[:200])
+
+    # ---------------- تنبيه صاحب الإعلان لما الأماكن تقرب تخلص
+    NOTICE.clear()
+    NOTICE["slots"] = [{"listing_id": "lcheck1", "owner_id": "u900001", "title": "قناة الفحص",
+                        "slots_left": 1, "slots_total": 20, "reward": 100}]
+    before = len(OUT)
+    told = bot.slots_alert_sweep()
+    body = texts(before)
+    check("9a the owner is told his ad's places are almost gone",
+          told == 1 and "قربت تخلص" in body and "1" in body, body[:250])
+    check("9b the ad is marked so the same alert does not repeat",
+          NOTICE.get("slot_marked") == [("lcheck1", 1)], NOTICE)
+    told = bot.slots_alert_sweep()
+    check("9c and it is not sent twice in a row", told == 0, told)
 
     # ------------------------------------------------- keyboard shapes
     # Telegram answers 400 "expected an Array of InlineKeyboardButton" to a flat

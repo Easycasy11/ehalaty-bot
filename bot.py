@@ -282,6 +282,37 @@ def refresh_chat(listing, listing_id=None):
     return None
 
 
+def slots_alert_sweep(limit=100):
+    """Tell an ad's owner when its places are about to run out.
+
+    One message per ad every three days, and only when the places left are inside
+    the last tenth: the point is to let the owner top the reward up before the ad
+    stalls, not to fill his chat."""
+    try:
+        rows = store.slot_alerts_due(limit=limit)
+    except StoreError as exc:
+        log.error("slot_alerts_due failed: %s", exc)
+        return 0
+    told = 0
+    for row in rows or []:
+        left = int(row.get("slots_left") or 0)
+        total = int(row.get("slots_total") or 0)
+        if left <= 0:
+            continue
+        text = tr("⏳ <b>أماكن إعلانك «%s» قربت تخلص</b>\n\n"
+                  "فاضل <b>%s</b> من %s مكان. زوّد المكافأة أو زوّد الأماكن من «إعلاناتي» "
+                  "قبل ما الإعلان يقف.") % (html.escape(row.get("title") or ""), left, total)
+        if notify(row.get("owner_id"), text, [webapp_row()]):
+            try:
+                store.mark_slot_alert(row.get("listing_id"), left)
+            except StoreError as exc:
+                log.error("mark_slot_alert failed for %s: %s", row.get("listing_id"), exc)
+            told += 1
+    if told:
+        log.info("slot alert sweep: %s owner(s) told", told)
+    return told
+
+
 def notice_sweep(limit=200):
     """One short notice per member: points that arrived, or proofs waiting on them.
 

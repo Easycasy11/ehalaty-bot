@@ -164,6 +164,10 @@ let state = {
   fkind: "all",        // ads filter: type
   freward: 0,          // ads filter: minimum reward
   fleft: false,        // ads filter: only with places left
+  suggest: null,       // «إعلانات مقترحة ليك»
+  daily: null,         // the daily login bonus for today
+  stats: null,         // the owner's per-ad numbers
+  statsError: "",
 };
 
 function toast(text) {
@@ -226,7 +230,7 @@ function adCard(a) {
     : a.claimed
       ? '<span class="mine">مستلم قبل كده</span>'
       : `<div class="cbtns">
-           <a class="open" href="${esc(refHref(a.ref))}" target="_blank" rel="noopener">افتح</a>
+           <a class="open" data-open="${esc(a.id)}" href="${esc(refHref(a.ref))}" target="_blank" rel="noopener">افتح</a>
            <a class="proof-btn" href="${esc(claimLink(a.id))}" target="_blank" rel="noopener">ابعت الإثبات</a>
            <button class="share" data-share="${esc(a.id)}" data-title="${esc(a.title)}">شارك</button>
          </div>`;
@@ -266,6 +270,18 @@ function claimRow(l, c) {
     </div>`;
 }
 
+function statLine(id) {
+  if (!state.stats) return "";
+  const row = (state.stats.ads || []).find((a) => String(a.id) === String(id));
+  if (!row) return "";
+  return `<div class="stats">
+    <span><b>${num(row.opens)}</b> فتحوا الإعلان</span>
+    <span><b>${num(row.done)}</b> خلّصوا</span>
+    <span><b>${row.rate}%</b> نسبة الإنجاز</span>
+    ${row.waiting ? `<span class="wait"><b>${num(row.waiting)}</b> مستني موافقتك</span>` : ""}
+  </div>`;
+}
+
 function mineSection() {
   if (state.mineError) {
     return `<div class="error" style="padding:18px"><span class="ic">⚠️</span>${esc(state.mineError)}</div>`;
@@ -282,6 +298,7 @@ function mineSection() {
         <span class="tag">${l.status === "active" ? "شغال" : l.status === "paused" ? "موقوف" : l.status}</span>
       </div>
       <div class="slots">${num(l.reward)} نقطة · ${num(l.slots_taken)}/${num(l.slots_total)} · محجوز ${num(l.held)}</div>
+      ${statLine(l.id)}
       ${(l.pending || []).length
         ? `<div class="pendhead">مستني موافقتك (${num(l.pending.length)})</div>${l.pending.map((c) => claimRow(l, c)).join("")}`
         : `<div class="note" style="margin:8px 0 0">مفيش مطالبات مستنية.</div>`}
@@ -364,6 +381,32 @@ function filtersBar(total, shown) {
     </div>`;
 }
 
+// ---- إعلانات مقترحة ليك ----------------------------------------------------
+function suggestCard(a) {
+  return `
+    <article class="card ad sug">
+      <div class="t"><span dir="auto">${esc(a.title)}</span></div>
+      <div class="task">${esc(a.task || "")}</div>
+      <div class="foot">
+        <div>
+          <div class="reward">${num(a.reward)} نقطة</div>
+          <div class="slots">متبقي ${num(a.slots_left)}/${num(a.slots_total)}${a.owner ? " · " + esc(a.owner) : ""}</div>
+        </div>
+        <div class="cbtns">
+          <a class="open" data-open="${esc(a.id)}" href="${esc(refHref(a.ref))}" target="_blank" rel="noopener">افتح</a>
+          <a class="proof-btn" href="${esc(claimLink(a.id))}" target="_blank" rel="noopener">ابعت الإثبات</a>
+        </div>
+      </div>
+    </article>`;
+}
+
+function suggestSection() {
+  const rows = state.suggest || [];
+  if (!rows.length) return "";
+  return `<h2>إعلانات مقترحة ليك <span class="n">${num(rows.length)}</span></h2>
+    ${rows.map(suggestCard).join("")}`;
+}
+
 function adsTab(data) {
   const ads = data.ads || [];
   const mineCount = (state.mine && state.mine.ads ? state.mine.ads : []).length;
@@ -387,7 +430,8 @@ function adsTab(data) {
   const first = doable.slice(0, state.shown);
   const more = doable.length - first.length;
 
-  return seg + filtersBar(all.length, doable.length) + `
+  return seg + (state.q || state.fkind !== "all" || state.freward || state.fleft ? "" : suggestSection())
+    + filtersBar(all.length, doable.length) + `
     <h2>مهام تعملها <span class="n">${doable.length ? num(doable.length) : ""}</span></h2>
     ${first.length
       ? first.map(adCard).join("")
@@ -413,6 +457,20 @@ function howtoScreen() {
       <div class="acts"><button class="yes" id="howto-go">روح للينك الإحالة</button></div>
     </div>
     <div class="note">النقاط بتتحول لفلوس أو مكافآت من البوت. التطبيق للعرض والمتابعة والنشر بس.</div>`;
+}
+
+function dailySection() {
+  const d = state.daily;
+  if (!d) return `<div class="sk"><i></i></div>`;
+  if (d.taken) {
+    return `<div class="card"><div class="t"><span>🎁 مكافأة النهاردة اتاخدت</span>
+      <span class="tag">${num(d.amount)} نقطة</span></div>
+      <div class="task">ترجع تاخدها تاني بعد نص الليل بتوقيت القاهرة.</div></div>`;
+  }
+  return `<div class="card"><div class="t"><span>🎁 مكافأة الدخول النهاردة</span>
+      <span class="tag">${num(d.amount)} نقطة</span></div>
+    <div class="task">نفس مكافأة البوت بالظبط — بتتاخد مرة واحدة في اليوم، من هنا أو من البوت.</div>
+    <div class="acts"><button class="yes" id="take-daily">خد الـ${num(d.amount)} نقطة</button></div></div>`;
 }
 
 function ledgerRow(r) {
@@ -444,6 +502,8 @@ function meTab(data) {
       <div class="task">النقاط بتتحوّل لك لما صاحب الإعلان يوافق على إثباتك.</div>
       <div class="acts"><button class="yes" id="howto-open">إزاي تكسب؟</button></div>
     </div>
+    <h2>مكافأة الدخول</h2>
+    ${dailySection()}
     <h2>سجل النقاط</h2>
     ${ledgerSection()}
     <h2>لينك الإحالة</h2>
@@ -551,7 +611,11 @@ function render() {
   }
   paintBadges();
   wire();
-  if (state.tab === "me" && !state.howto && state.ledger === null) loadLedger();
+  if (state.tab === "me" && !state.howto) {
+    if (state.ledger === null) loadLedger();
+    if (state.daily === null) loadDaily();
+  }
+  if (state.tab === "ads" && state.seg === "mine" && state.stats === null) loadStats();
   window.scrollTo({ top: 0 });
 }
 
@@ -630,10 +694,74 @@ function wire() {
     });
   }
 
+  for (const a of document.querySelectorAll("[data-open]")) {
+    a.addEventListener("click", () => trackOpen(a.dataset.open));
+  }
+  const takeBtn = $("take-daily");
+  if (takeBtn) takeBtn.addEventListener("click", takeDaily);
+
   const howtoOpen = $("howto-open");
   if (howtoOpen) howtoOpen.addEventListener("click", () => { state.howto = true; render(); });
   const howtoGo = $("howto-go");
   if (howtoGo) howtoGo.addEventListener("click", () => { state.howto = false; state.tab = "me"; render(); });
+}
+
+async function loadSuggest() {
+  if (!state.token || state.suggest !== null) return;
+  try {
+    const out = await rpc("bot_webapp_suggest", { p_token: state.token, p_limit: 3 });
+    state.suggest = (out && out.ok && out.ads) || [];
+  } catch (err) { state.suggest = []; }
+  if (state.tab === "ads") render();
+}
+
+async function loadDaily() {
+  if (!state.token) return;
+  try {
+    const out = await rpc("bot_webapp_daily", { p_token: state.token });
+    state.daily = out && out.ok ? { amount: out.amount, taken: out.taken } : { amount: 0, taken: true };
+  } catch (err) { state.daily = { amount: 0, taken: true }; }
+  if (state.tab === "me") render();
+}
+
+async function takeDaily() {
+  if (state.busy || !state.token) return;
+  state.busy = true;
+  try {
+    const out = await rpc("bot_webapp_take_daily", { p_token: state.token });
+    if (out && out.ok && out.paid) {
+      state.daily = { amount: out.amount, taken: true };
+      if (state.data && state.data.me) state.data.me.points = out.points;
+      haptic("notificationOccurred");
+      toast(`اتضاف ${num(out.amount)} نقطة لرصيدك 🎁`);
+    } else {
+      state.daily = { amount: (state.daily || {}).amount || 0, taken: true };
+      toast("مكافأة النهاردة اتاخدت خلاص");
+    }
+  } catch (err) {
+    toast("مش قادر أستلم المكافأة دلوقتي");
+  }
+  state.busy = false;
+  state.ledger = null;
+  render();
+}
+
+async function loadStats() {
+  if (!state.token || state.stats !== null) return;
+  try {
+    const out = await rpc("bot_webapp_ad_stats", { p_token: state.token });
+    state.stats = out && out.ok ? out : { ads: [] };
+    state.statsError = "";
+  } catch (err) {
+    state.stats = { ads: [] };
+    state.statsError = "مش قادر أجيب إحصائيات إعلاناتك دلوقتي.";
+  }
+  if (state.tab === "ads" && state.seg === "mine") render();
+}
+
+function trackOpen(id) {
+  if (!state.token || !id) return;
+  rpc("bot_webapp_ad_open", { p_token: state.token, p_listing: id }).catch(() => {});
 }
 
 async function loadLedger() {
@@ -782,6 +910,7 @@ async function refresh(token, quiet) {
     writeCache(data);
     if (data.badges) state.badges = data.badges;
     render();
+    if (state.suggest === null) loadSuggest();
     return true;
   } catch (err) {
     if (!quiet) throw err;

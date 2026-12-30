@@ -4,6 +4,13 @@ name: site-deploy
 # Needs a SURGE_TOKEN repository secret: run `npx surge token` once after
 # logging in to Surge, then paste the token as the secret value.
 on:
+  # A change under site/ is published the moment it lands on main: the app the
+  # members open must never be older than the repo.
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/site-deploy.yml"
   workflow_dispatch:
 
 permissions:

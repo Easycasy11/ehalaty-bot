@@ -44,6 +44,10 @@ begin
                       when 'grant' then 'منحة'
                       when 'stars' then 'شراء نقاط بالنجوم'
                       when 'referral' then 'مكافأة إحالة'
+                      when 'starter' then 'رصيد البداية'
+                      when 'daily' then 'مكافأة الدخول اليومي'
+                      when 'contest' then 'جائزة المسابقة الأسبوعية'
+                      when 'merge' then 'دمج حساب'
                       else coalesce(l.reason, l.kind)
                     end,
            'at', l.created_at) order by l.created_at desc), '[]'::jsonb)

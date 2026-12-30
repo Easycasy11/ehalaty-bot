@@ -22,7 +22,7 @@ class FakeStore:
     def limits(self):
         return {"publish_cost": 10, "starter_points": 100, "referral_bonus": 1000, "max_listings": 5,
                 "promo_reward": 50, "referral_cap": 0, "min_reward": 1000, "min_slots": 10,
-                "verify_auto_pay": 0}
+                "verify_auto_pay": 0, "notice_hours": 6}
 
     def ensure_user(self, tg_id, username=None, first_name=None):
         uid = "u%s" % tg_id
@@ -160,6 +160,13 @@ class FakeStore:
                  claimant_points=POINTS[c["claimant_id"]])
         return c
 
+    def notice_due(self, hours=6, limit=200):
+        # the database hands a member back only while they are outside the window
+        return NOTICE.pop("due", [])
+
+    def mark_notice(self, user_id, kind="digest"):
+        NOTICE.setdefault("marked", []).append(user_id)
+
     def set_claim_check(self, claim_id, status, chat=None, detail=None):
         c = CLAIMS[claim_id]
         c["check_status"] = status
@@ -258,6 +265,7 @@ class FakeStore:
         return "ok"
 
 
+NOTICE = {}   # what notice_sweep sees, and who it marked
 CHATS = {}    # "@handle" -> {"id": -100777, "title": "..."}
 MEMBERS = {}  # (numeric chat id, telegram id) -> status
 
@@ -619,6 +627,24 @@ def run():
     check("7j with the bot not an admin there is no verdict and the proof stands",
           c9.get("check_status") in (None, ""), str(c9))
     check("7k and the member gets the usual 24-hour answer", "٢٤ ساعة" in t, t[:200])
+
+    # -------------------- إشعار واحد قصير: نقاط جديدة أو إثباتات مستنية
+    NOTICE.clear()
+    NOTICE["due"] = [{"user_id": "u900003", "credits": 1, "credit_points": 5000, "waiting": 2}]
+    before = len(OUT)
+    told = bot.notice_sweep()
+    body = texts(before)
+    check("8a one short notice carries both the waiting proofs and the new points",
+          told == 1 and "2" in body and "5000" in body, body[:300])
+    check("8b the member is marked so the next notice waits its turn",
+          NOTICE.get("marked") == ["u900003"], NOTICE)
+    told = bot.notice_sweep()
+    check("8c the same window never sends twice", told == 0, told)
+    NOTICE.clear()
+    NOTICE["due"] = [{"user_id": "u900003", "credits": 0, "credit_points": 0, "waiting": 0}]
+    before = len(OUT)
+    told = bot.notice_sweep()
+    check("8d a member with nothing new is left alone", told == 0 and texts(before) == "", texts(before)[:200])
 
     # ------------------------------------------------- keyboard shapes
     # Telegram answers 400 "expected an Array of InlineKeyboardButton" to a flat

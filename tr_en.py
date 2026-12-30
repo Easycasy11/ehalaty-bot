@@ -844,4 +844,12 @@ EN.update({
         '⚠️ Telegram check: the member is NOT inside the channel/group — check the proof before approving. (Automatic approval is paused for this request)',
     '⚠️ <b>إثبات محتاج مراجعة</b>\n\nالإعلان: «%s»\nالعضو: %s (#%s)\nفحص تيليجرام: مش موجود في المكان المطلوب (%s).\nالإثبات: %s':
         '⚠️ <b>A proof needs a review</b>\n\nAd: «%s»\nMember: %s (#%s)\nTelegram check: not inside the place the ad asks for (%s).\nProof: %s',
+    '🔔 <b>عندك جديد على إحالاتي</b>\n\n%s\n\n%s':
+        '🔔 <b>There is something new on Ehalaty</b>\n\n%s\n\n%s',
+    '📥 عندك <b>%s</b> إثبات مستني موافقتك.':
+        '📥 You have <b>%s</b> proof(s) waiting for your approval.',
+    '✨ اتضاف لرصيدك <b>%s نقطة</b>.':
+        '✨ <b>%s points</b> were added to your balance.',
+    'افتح التطبيق تشوف التفاصيل.':
+        'Open the app to see the details.',
 })

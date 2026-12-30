@@ -137,6 +137,27 @@ a.proof-btn:active{transform:scale(.97)}
 .check.ok{background:rgba(34,160,90,.14);color:#17663a}
 .check.bad{background:rgba(210,50,40,.14);color:#8a1c12}
 .proof{color:var(--muted);font-size:13px;margin-top:4px;word-break:break-word}
+.badge-active{font-size:10.5px;font-weight:700;color:#b57b00;background:rgba(255,176,32,.16);
+  border:1px solid rgba(255,176,32,.35);border-radius:8px;padding:1px 6px;width:max-content}
+.filters{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
+.fq{width:100%;background:var(--card);border:1px solid var(--line);color:var(--text);
+  border-radius:12px;padding:10px 12px;font-size:14px;font-family:inherit}
+.fq::placeholder{color:var(--muted)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{background:var(--chip);border:1px solid var(--line);color:var(--muted);border-radius:999px;
+  padding:6px 11px;font-size:12.5px;font-family:inherit;font-weight:600}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.share{background:var(--chip);border:1px solid var(--line);color:var(--text);border-radius:11px;
+  padding:0 12px;height:42px;font-family:inherit;font-size:13px;font-weight:600}
+.led{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;
+  border-bottom:1px solid var(--line)}
+.led:last-child{border-bottom:0}
+.ledl{display:flex;flex-direction:column;gap:1px;min-width:0}
+.ledl b{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ledl small{color:var(--muted);font-size:11px}
+.ledv{font-weight:800;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ledv.up{color:var(--ok)}
+.ledv.down{color:var(--bad)}
 .pendhead{color:var(--accent);font-weight:700;font-size:12.5px;margin-top:10px}
 label.f{display:block;margin:10px 0 0;font-size:12.5px;color:var(--muted);font-weight:600}
 label.f input,label.f select{
@@ -168,6 +189,7 @@ label.f input:focus,label.f select:focus{outline:2px solid var(--accent);outline
       <div class="avatar" id="avatar">إ</div>
       <div class="idn">
         <div class="name" id="name" dir="auto">إحالاتي</div>
+        <div class="badge-active" id="badge" hidden>🏅 عضو نشط</div>
         <div class="code" id="code">…</div>
       </div>
     </div>

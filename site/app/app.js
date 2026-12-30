@@ -43,6 +43,9 @@ const refHref = (ref) => {
 // The app cannot take a photo of a channel, so the proof is sent where the bot
 // already handles photos: one tap opens the bot on this listing and asks for it.
 const claimLink = (id) => `${BOT_URL}?start=claim_${encodeURIComponent(String(id || ""))}`;
+const shareLink = (id, title) => "https://t.me/share/url?url="
+  + encodeURIComponent(claimLink(id))
+  + "&text=" + encodeURIComponent(`مهمة على إحالاتي: ${title || ""}`);
 const when = (iso) => {
   try {
     const d = new Date(iso);
@@ -152,6 +155,15 @@ let state = {
   formError: "",
   busy: false,
   howto: false,
+  ledger: null,        // the member's points history, loaded on first look
+  ledgerError: "",
+  actives: null,       // the weekly badge + board
+  activesError: "",
+  topseg: "points",    // inside the TOP tab: points | active
+  q: "",               // ads search
+  fkind: "all",        // ads filter: type
+  freward: 0,          // ads filter: minimum reward
+  fleft: false,        // ads filter: only with places left
 };
 
 function toast(text) {
@@ -181,6 +193,9 @@ function head(me) {
   $("code").textContent = me.member_code ? `عضو ${me.member_code}` : "";
   $("avatar").textContent = (me.name || "إ").trim().charAt(0);
   $("points").textContent = num(me.points);
+  const badge = $("badge");
+  const active = !!(state.actives && state.actives.badge && state.actives.badge.active);
+  if (badge) badge.hidden = !active;
 }
 
 function paintBadges() {
@@ -213,6 +228,7 @@ function adCard(a) {
       : `<div class="cbtns">
            <a class="open" href="${esc(refHref(a.ref))}" target="_blank" rel="noopener">افتح</a>
            <a class="proof-btn" href="${esc(claimLink(a.id))}" target="_blank" rel="noopener">ابعت الإثبات</a>
+           <button class="share" data-share="${esc(a.id)}" data-title="${esc(a.title)}">شارك</button>
          </div>`;
   return `
     <article class="card ad">
@@ -317,6 +333,37 @@ function formSection() {
     </article>`;
 }
 
+// ---- بحث وفلترة في الإعلانات ----------------------------------------------
+function matchesFilters(a) {
+  const q = (state.q || "").trim().toLowerCase();
+  if (q) {
+    const hay = `${a.title || ""} ${a.task || ""} ${a.owner || ""}`.toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  if (state.fkind !== "all" && a.type !== state.fkind) return false;
+  if (Number(state.freward || 0) > 0 && Number(a.reward || 0) < Number(state.freward)) return false;
+  if (state.fleft && Number(a.slots_left || 0) <= 0) return false;
+  return true;
+}
+
+function filtersBar(total, shown) {
+  const kinds = [["all", "الكل"], ["channel", "قناة"], ["group", "جروب"], ["bot", "بوت"]];
+  const rewards = [[0, "أي مكافأة"], [1000, "1,000+"], [5000, "5,000+"], [10000, "10,000+"]];
+  const on = total !== shown ? ` · ${num(shown)}/${num(total)}` : "";
+  return `
+    <div class="filters">
+      <input id="fq" class="fq" type="search" inputmode="search" dir="auto"
+             placeholder="دوّر باسم الإعلان أو صاحبه${on}" value="${esc(state.q || "")}">
+      <div class="chips">
+        ${kinds.map(([k, l]) => `<button class="chip ${state.fkind === k ? "on" : ""}" data-fk="${k}">${l}</button>`).join("")}
+      </div>
+      <div class="chips">
+        ${rewards.map(([v, l]) => `<button class="chip ${Number(state.freward) === v ? "on" : ""}" data-fr="${v}">${l}</button>`).join("")}
+        <button class="chip ${state.fleft ? "on" : ""}" data-fl="1">فيه أماكن</button>
+      </div>
+    </div>`;
+}
+
 function adsTab(data) {
   const ads = data.ads || [];
   const mineCount = (state.mine && state.mine.ads ? state.mine.ads : []).length;
@@ -334,16 +381,19 @@ function adsTab(data) {
   }
 
   const mine = ads.filter((a) => a.mine);
-  const doable = ads.filter((a) => !a.mine && !a.claimed && a.slots_left > 0);
+  const all = ads.filter((a) => !a.mine && !a.claimed && a.slots_left > 0);
+  const doable = all.filter(matchesFilters);
   const seen = ads.filter((a) => !a.mine && a.claimed);
   const first = doable.slice(0, state.shown);
   const more = doable.length - first.length;
 
-  return seg + `
+  return seg + filtersBar(all.length, doable.length) + `
     <h2>مهام تعملها <span class="n">${doable.length ? num(doable.length) : ""}</span></h2>
     ${first.length
       ? first.map(adCard).join("")
-      : `<div class="empty"><span class="ic">📭</span>مفيش مهام متاحة دلوقتي.<br>أول ما حد ينشر إعلان هيظهر هنا.</div>`}
+      : `<div class="empty"><span class="ic">📭</span>${all.length
+          ? "مفيش مهمة مطابقة للفلتر ده.<br>جرّب تشيل الفلتر."
+          : "مفيش مهام متاحة دلوقتي.<br>أول ما حد ينشر إعلان هيظهر هنا."}</div>`}
     ${more > 0 ? `<button class="more" id="more">شوف ${num(more)} مهمة كمان</button>` : ""}
     ${seen.length ? `<h3>عملتها قبل كده</h3>${seen.slice(0, 5).map(adCard).join("")}` : ""}
     ${mine.length ? `<h3>إعلاناتك (${num(mine.length)})</h3>${mine.map(adCard).join("")}` : ""}
@@ -365,6 +415,25 @@ function howtoScreen() {
     <div class="note">النقاط بتتحول لفلوس أو مكافآت من البوت. التطبيق للعرض والمتابعة والنشر بس.</div>`;
 }
 
+function ledgerRow(r) {
+  const up = Number(r.delta) >= 0;
+  return `
+    <div class="led">
+      <div class="ledl">
+        <b dir="auto">${esc(r.label || r.reason || "")}</b>
+        <small>${esc(when(r.at))}</small>
+      </div>
+      <div class="ledv ${up ? "up" : "down"}">${up ? "+" : "−"}${num(Math.abs(Number(r.delta) || 0))}</div>
+    </div>`;
+}
+
+function ledgerSection() {
+  if (state.ledger === null) return `<div class="sk"><i></i><i></i><i></i></div>`;
+  if (state.ledgerError) return `<div class="note">${esc(state.ledgerError)}</div>`;
+  if (!state.ledger.length) return `<div class="empty"><span class="ic">🧾</span>مفيش حركة على رصيدك لسه.</div>`;
+  return `<div class="card">${state.ledger.map(ledgerRow).join("")}</div>`;
+}
+
 function meTab(data) {
   const me = data.me || {};
   const link = `${BOT_URL}?startapp=${encodeURIComponent(me.invite_code || "")}`;
@@ -375,6 +444,8 @@ function meTab(data) {
       <div class="task">النقاط بتتحوّل لك لما صاحب الإعلان يوافق على إثباتك.</div>
       <div class="acts"><button class="yes" id="howto-open">إزاي تكسب؟</button></div>
     </div>
+    <h2>سجل النقاط</h2>
+    ${ledgerSection()}
     <h2>لينك الإحالة</h2>
     <div class="card">
       <div class="task" style="direction:ltr;text-align:left;word-break:break-all;-webkit-line-clamp:2">${esc(link)}</div>
@@ -387,10 +458,41 @@ function meTab(data) {
     <div class="note">شراء النقاط بالنجوم من جوه البوت.</div>`;
 }
 
+function activeBoard() {
+  if (state.actives === null) return `<div class="sk"><i></i><i></i><i></i></div>`;
+  if (state.activesError) return `<div class="note">${esc(state.activesError)}</div>`;
+  const badge = (state.actives && state.actives.badge) || { active: false, tasks: 0, points: 0 };
+  const rows = (state.actives && state.actives.board) || [];
+  const mine = `
+    <div class="card">
+      <div class="t"><span>${badge.active ? "🏅 عضو نشط" : "لسه مش نشط"}</span>
+        <span class="tag">آخر ٧ أيام</span></div>
+      <div class="task">${badge.active
+        ? `خلّصت ${num(badge.tasks)} مهمة وكسبت ${num(badge.points)} نقطة من المهام.`
+        : "أول مهمة تخلّصها في آخر ٧ أيام بتخليك عضو نشط وتدخل ترتيب النشطين."}</div>
+    </div>`;
+  const board = rows.length
+    ? `<div class="card">${rows.map((r) => `
+        <div class="row ${r.mine ? "me" : ""} ${r.place === 1 ? "top1" : ""}">
+          <span class="place">${r.place}</span>
+          <span class="nm" dir="auto">${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")} · ${num(r.tasks)} مهمة</small></span>
+          <span class="val">${num(r.points)}</span>
+        </div>`).join("")}</div>`
+    : `<div class="empty"><span class="ic">🏅</span>مفيش نشاط مسجّل في آخر ٧ أيام لسه.</div>`;
+  return `<h2>نشطين الأسبوع <span class="n">من المهام بس</span></h2>${mine}${board}
+    <div class="note">الترتيب ده بالنقاط اللي جت من المهام في آخر ٧ أيام. مكافآت الإحالات والمنح مش داخلة فيه.</div>`;
+}
+
 function topTab(data) {
+  const seg = `
+    <div class="seg">
+      <button data-top="points" class="${state.topseg === "points" ? "on" : ""}">أعلى الأعضاء</button>
+      <button data-top="active" class="${state.topseg === "active" ? "on" : ""}">نشطين الأسبوع</button>
+    </div>`;
+  if (state.topseg === "active") return seg + activeBoard();
   const rows = data.top || [];
-  if (!rows.length) return `<div class="empty"><span class="ic">🏆</span>الترتيب فاضي لسه.</div>`;
-  return `<h2>أعلى الأعضاء</h2><div class="card">${rows.map((r) => `
+  if (!rows.length) return seg + `<div class="empty"><span class="ic">🏆</span>الترتيب فاضي لسه.</div>`;
+  return seg + `<h2>أعلى الأعضاء</h2><div class="card">${rows.map((r) => `
     <div class="row ${r.mine ? "me" : ""} ${r.place === 1 ? "top1" : ""}">
       <span class="place">${r.place}</span>
       <span class="nm" dir="auto">${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")}</small></span>
@@ -449,6 +551,7 @@ function render() {
   }
   paintBadges();
   wire();
+  if (state.tab === "me" && !state.howto && state.ledger === null) loadLedger();
   window.scrollTo({ top: 0 });
 }
 
@@ -494,10 +597,86 @@ function wire() {
     b.addEventListener("click", () => decide(b.dataset.claim, b.dataset.act === "yes"));
   }
 
+  const fq = $("fq");
+  if (fq) {
+    fq.addEventListener("input", () => {
+      state.q = fq.value;
+      state.shown = FIRST_PAGE;
+      render();
+      const again = $("fq");
+      if (again) {
+        again.focus();
+        const end = again.value.length;
+        try { again.setSelectionRange(end, end); } catch (e) { /* search inputs vary */ }
+      }
+    });
+  }
+  for (const b of document.querySelectorAll("button[data-fk]")) {
+    b.addEventListener("click", () => { state.fkind = b.dataset.fk; state.shown = FIRST_PAGE; render(); });
+  }
+  for (const b of document.querySelectorAll("button[data-fr]")) {
+    b.addEventListener("click", () => { state.freward = Number(b.dataset.fr || 0); state.shown = FIRST_PAGE; render(); });
+  }
+  const fl = document.querySelector("button[data-fl]");
+  if (fl) fl.addEventListener("click", () => { state.fleft = !state.fleft; state.shown = FIRST_PAGE; render(); });
+  for (const b of document.querySelectorAll("button[data-share]")) {
+    b.addEventListener("click", () => shareAd(b.dataset.share, b.dataset.title));
+  }
+  for (const b of document.querySelectorAll("button[data-top]")) {
+    b.addEventListener("click", () => {
+      state.topseg = b.dataset.top;
+      if (state.topseg === "active" && state.actives === null) loadActives();
+      else render();
+    });
+  }
+
   const howtoOpen = $("howto-open");
   if (howtoOpen) howtoOpen.addEventListener("click", () => { state.howto = true; render(); });
   const howtoGo = $("howto-go");
   if (howtoGo) howtoGo.addEventListener("click", () => { state.howto = false; state.tab = "me"; render(); });
+}
+
+async function loadLedger() {
+  if (!state.token) return;
+  try {
+    const out = await rpc("bot_webapp_ledger", { p_token: state.token, p_limit: 40 });
+    if (out && out.ok) {
+      state.ledger = out.rows || [];
+      state.ledgerError = "";
+    } else {
+      state.ledger = [];
+      state.ledgerError = "مش قادر أجيب سجل النقاط دلوقتي.";
+    }
+  } catch (err) {
+    state.ledger = [];
+    state.ledgerError = "مش قادر أجيب سجل النقاط دلوقتي.";
+  }
+  render();
+}
+
+async function loadActives() {
+  if (!state.token) return;
+  try {
+    const out = await rpc("bot_webapp_actives", { p_token: state.token });
+    if (out && out.ok) {
+      state.actives = out;
+      state.activesError = "";
+    } else {
+      state.actives = { badge: { active: false, tasks: 0, points: 0 }, board: [] };
+      state.activesError = "مش قادر أجيب ترتيب النشطين دلوقتي.";
+    }
+  } catch (err) {
+    state.actives = { badge: { active: false, tasks: 0, points: 0 }, board: [] };
+    state.activesError = "مش قادر أجيب ترتيب النشطين دلوقتي.";
+  }
+  render();
+}
+
+function shareAd(id, title) {
+  const url = shareLink(id, title);
+  haptic("light");
+  if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
+  else window.open(url, "_blank", "noopener");
 }
 
 async function submitForm() {

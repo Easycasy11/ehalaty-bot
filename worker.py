@@ -171,6 +171,10 @@ def sweep_forever():
         except Exception:
             log.exception("weekly contest crashed")
         try:
+            bot.notice_sweep()
+        except Exception:
+            log.exception("notice sweep crashed")
+        try:
             told = bot.first_task_sweep()
             if told:
                 log.info("first task notice: %s member(s) told they can spend their points", told)

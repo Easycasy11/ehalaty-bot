@@ -87,6 +87,7 @@ class PgStore:
             "min_slots": int(self.setting("min_slots", 1) or 1),
             "auto_approve_hours": int(self.setting("auto_approve_hours", 24) or 24),
             "verify_auto_pay": int(self.setting("verify_auto_pay", 0) or 0),
+            "notice_hours": int(self.setting("notice_hours", 6) or 6),
         }
 
     # ---------- people ----------
@@ -298,6 +299,15 @@ class PgStore:
             " l.owner_id, l.title, l.reward_points, l.status as listing_status, p.display_name, p.points as claimant_points"
             " from public.claims c join public.listings l on l.id = c.listing_id"
             " join public.profiles p on p.id = c.claimant_id where c.id = %s", (claim_id,))
+
+    def notice_due(self, hours=6, limit=200):
+        """Members worth a short notice now: points arrived, or proofs waiting on them."""
+        return self._all("select user_id, credits, credit_points, waiting"
+                         " from public.bot_notice_due(%s, %s)", (int(hours), int(limit)))
+
+    def mark_notice(self, user_id, kind="digest"):
+        """Remember that this member was told, so the next notice waits its turn."""
+        self._exec("select public.bot_notice_mark(%s, %s)", (user_id, kind))
 
     def set_claim_check(self, claim_id, status, chat=None, detail=None):
         """Record what Telegram answered about this claim, with its time."""

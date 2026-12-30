@@ -282,6 +282,43 @@ def refresh_chat(listing, listing_id=None):
     return None
 
 
+def notice_sweep(limit=200):
+    """One short notice per member: points that arrived, or proofs waiting on them.
+
+    At most one message per member per notice_hours (6 by default), so a busy ad
+    never turns into spam. Returns how many members were told."""
+    hours = int(limits.get("notice_hours") or 6)
+    try:
+        rows = store.notice_due(hours=hours, limit=limit)
+    except StoreError as exc:
+        log.error("notice_due failed: %s", exc)
+        return 0
+    told = 0
+    for row in rows or []:
+        uid = row.get("user_id")
+        waiting = int(row.get("waiting") or 0)
+        credits = int(row.get("credits") or 0)
+        points = int(row.get("credit_points") or 0)
+        if not uid or (not waiting and not credits):
+            continue
+        lines = []
+        if waiting:
+            lines.append(tr("📥 عندك <b>%s</b> إثبات مستني موافقتك.") % waiting)
+        if credits and points > 0:
+            lines.append(tr("✨ اتضاف لرصيدك <b>%s نقطة</b>.") % points)
+        text = (tr("🔔 <b>عندك جديد على إحالاتي</b>\n\n%s\n\n%s")
+                % ("\n".join(lines), tr("افتح التطبيق تشوف التفاصيل.")))
+        if notify(uid, text, [webapp_row()]):
+            try:
+                store.mark_notice(uid, "digest")
+            except StoreError as exc:
+                log.error("mark_notice failed for %s: %s", uid, exc)
+            told += 1
+    if told:
+        log.info("notice sweep: %s member(s) told", told)
+    return told
+
+
 def auto_approve_sweep():
     """Approve the claims an owner left unreviewed for the auto-approve window.
 

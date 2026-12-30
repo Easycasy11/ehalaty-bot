@@ -136,7 +136,7 @@ begin
            'slots_left', s.slots_left, 'slots_total', s.slots_total,
            'owner', s.owner_name, 'score', s.score) order by s.score desc, s.created_at desc), '[]'::jsonb)
     into v_out
-    from (
+    from (select * from (
       select l.id, l.title, l.type::text as type, l.reward_points, l.telegram_ref,
              l.required_action, l.created_at, p.display_name as owner_name,
              greatest(0, coalesce(l.slots_total, 1) - coalesce(l.slots_taken, 0)) as slots_left,
@@ -167,7 +167,8 @@ begin
                           where c.listing_id = l.id and c.claimant_id = v_user)
     ) s
    where s.score > 0
-   limit greatest(1, least(coalesce(p_limit, 3), 10));
+   order by s.score desc, s.created_at desc
+   limit greatest(1, least(coalesce(p_limit, 3), 10))) s;
   return jsonb_build_object('ok', true, 'ads', v_out);
 end;
 $fn$;

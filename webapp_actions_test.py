@@ -161,6 +161,60 @@ def main():
     again = cur.fetchone()["out"]
     check("the same claim cannot be paid twice", again.get("ok") is False, again)
 
+    # ---- round three: the owner's numbers, the daily bonus, suggested ads
+    cur.execute("select public.bot_webapp_ad_open(%s, %s) as out", (other_token, listing_id))
+    opened = cur.fetchone()["out"]
+    check("opening an ad from the app is counted",
+          opened.get("ok") is True and opened.get("counted") is True, opened)
+    cur.execute("select public.bot_webapp_ad_open(%s, %s) as out", (other_token, listing_id))
+    check("the same member opening the same ad again is not counted twice",
+          cur.fetchone()["out"].get("counted") is False)
+    cur.execute("select public.bot_webapp_ad_open(%s, %s) as out", (owner_token, listing_id))
+    check("the owner's own open is never counted", cur.fetchone()["out"].get("counted") is False)
+
+    cur.execute("select public.bot_webapp_ad_stats(%s) as out", (owner_token,))
+    mine = [a for a in (cur.fetchone()["out"].get("ads") or []) if str(a["id"]) == str(listing_id)]
+    check("the owner's numbers show the opens, the finished task and the rate",
+          len(mine) == 1 and mine[0]["opens"] == 1 and mine[0]["done"] == 1
+          and mine[0]["rate"] == 100, mine)
+    cur.execute("select public.bot_webapp_ad_stats(%s) as out", (other_token,))
+    check("another member's panel never shows someone else's ad",
+          not [a for a in (cur.fetchone()["out"].get("ads") or [])
+               if str(a["id"]) == str(listing_id)])
+
+    cur.execute("select count(*) as n from public.bot_daily_bonus"
+                " where user_id = %s and bonus_date = (now() at time zone 'Africa/Cairo')::date",
+                (other["id"],))
+    paid_before = cur.fetchone()["n"] > 0
+    cur.execute("select public.bot_webapp_take_daily(%s) as out", (other_token,))
+    first = cur.fetchone()["out"]
+    cur.execute("select public.bot_webapp_take_daily(%s) as out", (other_token,))
+    second = cur.fetchone()["out"]
+    check("the app pays the daily bonus once and refuses the second tap the same day",
+          first.get("ok") is True and second.get("ok") is True and second.get("paid") is False
+          and first.get("paid") is (not paid_before), (first, second, paid_before))
+    cur.execute("select public.bot_webapp_daily(%s) as out", (other_token,))
+    day = cur.fetchone()["out"]
+    check("after paying, the app shows today's bonus as taken",
+          day.get("ok") is True and day.get("taken") is True, day)
+    cur.execute("select public.bot_daily_bonus(%s, (now() at time zone 'Africa/Cairo')::date, 30) as bal",
+                (other["id"],))
+    check("the bot's own bonus refuses the same day once the app paid",
+          cur.fetchone()["bal"] is None)
+
+    cur.execute("select public.bot_webapp_suggest(%s, 3) as out", (other_token,))
+    sug = cur.fetchone()["out"]
+    rows = sug.get("ads") or []
+    check("suggested ads honour the limit the app asks for",
+          sug.get("ok") is True and 0 < len(rows) <= 3, len(rows))
+    check("a suggested ad is never one the member owns or already claimed",
+          all(str(a["id"]) != str(listing_id) for a in rows),
+          [str(a["id"]) for a in rows])
+
+    cur.execute("select count(*) as n from public.bot_slot_alerts_due(200) where owner_id = %s",
+                (owner["id"],))
+    check("the low-places alert never targets a test profile", cur.fetchone()["n"] == 0)
+
     # ---- the platform's cover never comes back as the owner's points
     # The 16/12 free raise (sql/bot_economy_raise_all.sql) and topup_hold.py lift a
     # listing's hold without charging anybody. Pausing or deleting such an ad must
@@ -236,6 +290,12 @@ def main():
     cur.execute("update public.profiles set points = %s where id = %s", (other["points"], other["id"]))
     cur.execute("delete from public.points_ledger where user_id = %s and reason = 'claim reward'"
                 " and created_at > now() - interval '10 minutes'", (other["id"],))
+    if not paid_before:
+        cur.execute("delete from public.bot_daily_bonus where user_id = %s"
+                    " and bonus_date = (now() at time zone 'Africa/Cairo')::date", (other["id"],))
+        cur.execute("delete from public.points_ledger where user_id = %s and kind = 'daily'"
+                    " and created_at > now() - interval '10 minutes'", (other["id"],))
+        print("removed the daily bonus row this run paid")
     cur.execute("delete from public.bot_app_sessions where token in (%s, %s)", (owner_token, other_token))
     print("cleaned up: the listing, the claim, the test ledger rows and both sessions")
 

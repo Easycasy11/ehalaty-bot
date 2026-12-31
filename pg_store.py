@@ -198,6 +198,21 @@ class PgStore:
             " held_points, is_permanent, is_pinned, created_at"
             " from public.listings where owner_id = %s order by created_at desc limit 30", (user_id,))
 
+    # ---------- the points sink: pin and feature ----------
+    def ad_boost_prices(self):
+        row = self._one("select public.bot_ad_boost_prices() as j")
+        return (row or {}).get("j") or {}
+
+    def ad_boosts(self, listing_id):
+        rows = self._all("select kind, expires_at from public.bot_ad_boost where listing_id = %s",
+                         (listing_id,))
+        return {r["kind"]: r["expires_at"] for r in (rows or [])}
+
+    def buy_ad_boost(self, user_id, listing_id, kind, days=7):
+        row = self._one("select public.bot_ad_boost_buy(%s, %s, %s, %s) as j",
+                        (user_id, listing_id, kind, int(days)))
+        return (row or {}).get("j") or {}
+
     # ---------- listings: writing ----------
     def credit_stars_payment(self, user_id, telegram_id, package, points, stars, charge_id,
                              provider_charge_id=None, payload=None, raw=None):

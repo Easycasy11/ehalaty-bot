@@ -1937,6 +1937,145 @@ def show_my_claims(chat_id, message_id, tg_user):
 
 
 # ---------------------------------------------------------------- owner edits
+def boost_title(kind):
+    return tr("📌 تثبيت في TOP") if kind == "pin" else tr("⭐ إعلان مميز")
+
+
+def boost_until(value):
+    """A timestamp from the database as an aware datetime, or None."""
+    if isinstance(value, datetime.datetime):
+        dt = value
+    else:
+        try:
+            dt = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt
+
+
+def live_boosts(listing_id):
+    """The boosts that are still running on one ad: {kind: datetime}."""
+    try:
+        rows = store.ad_boosts(listing_id) or {}
+    except Exception as exc:
+        log.warning("boost read failed for %s: %s", listing_id, exc)
+        return {}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    live = {}
+    for kind, until in rows.items():
+        dt = boost_until(until)
+        if dt and dt > now:
+            live[kind] = dt
+    return live
+
+
+def boost_line(kind, until):
+    label = tr("📌 مثبت لحد %s") if kind == "pin" else tr("⭐ مميز لحد %s")
+    return label % until.astimezone(CAIRO).strftime("%Y-%m-%d")
+
+
+def show_boost(chat_id, message_id, listing_id, kind, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    try:
+        row = store.listing(listing_id)
+    except StoreError:
+        row = None
+    if not row or row.get("owner_id") != profile["id"]:
+        edit(chat_id, message_id, tr("الإعلان ده مش بتاعك."), [back_row()])
+        return
+    if row.get("status") != "active":
+        edit(chat_id, message_id, tr("الإعلان ده مش شغال، شغّله الأول وبعدين اعمل الترقية."),
+             [[{"text": tr("🔙 إدارة الإعلان"), "callback_data": "manage:%s" % listing_id}]])
+        return
+    if kind in live_boosts(listing_id):
+        edit(chat_id, message_id, tr("الترقية دي شغالة عندك بالفعل."),
+             [[{"text": tr("🔙 إدارة الإعلان"), "callback_data": "manage:%s" % listing_id}]])
+        return
+    try:
+        prices = (store.ad_boost_prices() or {}).get(kind) or {}
+    except Exception as exc:
+        log.warning("boost prices read failed: %s", exc)
+        prices = {}
+    if not prices:
+        edit(chat_id, message_id, tr("مش قادر أنفّذ الترقية دلوقتي. جرّب تاني."), [back_row()])
+        return
+    fresh = store.profile(profile["id"]) or profile
+    if kind == "pin":
+        text = tr("📌 <b>تثبيت في TOP</b>\n\nإعلانك بيظهر في شريط مثبت فوق قايمة TOP.\n"
+                  "رصيدك: <b>%s</b> نقطة.\n\nاختار المدة:") % _num(fresh.get("points") or 0)
+    else:
+        text = tr("⭐ <b>إعلان مميز</b>\n\nإعلانك بيظهر بإطار مميز في القايمة.\n"
+                  "رصيدك: <b>%s</b> نقطة.\n\nاختار المدة:") % _num(fresh.get("points") or 0)
+    kb = []
+    for days in sorted(int(d) for d in prices):
+        label = tr("يوم · %s نقطة") if days == 1 else tr("أسبوع · %s نقطة")
+        kb.append([{"text": label % _num(prices.get(str(days)) or 0),
+                    "callback_data": "boostbuy:%s:%s:%s" % (listing_id, kind, days)}])
+    kb.append([{"text": tr("🔙 إدارة الإعلان"), "callback_data": "manage:%s" % listing_id}])
+    edit(chat_id, message_id, text, kb)
+
+
+def boost_error_text(err):
+    """The member-facing reason a boost was refused."""
+    if err == "already":
+        return tr("الترقية دي شغالة عندك بالفعل.")
+    if err == "not_active":
+        return tr("الإعلان ده مش شغال، شغّله الأول وبعدين اعمل الترقية.")
+    if err == "not_yours":
+        return tr("الإعلان ده مش بتاعك.")
+    if err == "missing":
+        return tr("الإعلان ده مش موجود.")
+    if err == "kind":
+        return tr("نوع الترقية مش معروف.")
+    if err == "days":
+        return tr("المدة دي مش متاحة.")
+    return tr("مش قادر أنفّذ الترقية دلوقتي. جرّب تاني.")
+
+
+def do_boost_buy(chat_id, message_id, listing_id, kind, days, tg_user):
+    profile = get_profile(chat_id, tg_user)
+    if not profile:
+        return
+    try:
+        days = int(days)
+    except (TypeError, ValueError):
+        days = 0
+    if days <= 0:
+        edit(chat_id, message_id, tr("المدة دي مش متاحة."),
+             [[{"text": tr("🔙 إدارة الإعلان"), "callback_data": "manage:%s" % listing_id}]])
+        return
+    try:
+        out = store.buy_ad_boost(profile["id"], listing_id, kind, days) or {}
+    except StoreError as exc:
+        log.warning("boost buy failed for listing %s: %s", listing_id, exc)
+        edit(chat_id, message_id, tr("مش قادر أنفّذ الترقية دلوقتي. جرّب تاني."),
+             [[{"text": tr("🔙 إدارة الإعلان"), "callback_data": "manage:%s" % listing_id}]])
+        return
+    back = [[{"text": tr("🔙 إدارة الإعلان"), "callback_data": "manage:%s" % listing_id}],
+            [{"text": tr("💰 رصيدي"), "callback_data": "balance"}]]
+    if not out.get("ok"):
+        err = out.get("error")
+        if err == "points":
+            edit(chat_id, message_id,
+                 tr("رصيدك مش كافي. المطلوب %s نقطة والمتاح %s نقطة.")
+                 % (_num(out.get("need") or 0), _num(out.get("balance") or 0)), back)
+            return
+        edit(chat_id, message_id, boost_error_text(err), back)
+        return
+    until = boost_until(out.get("until"))
+    log.info("boost: %s bought %s/%s days for listing %s", profile["id"], kind, days, listing_id)
+    edit(chat_id, message_id,
+         tr("✅ <b>%s اتفعّل</b>\n\nاتخصم <b>%s</b> نقطة من رصيدك.\n"
+            "رصيدك دلوقتي: <b>%s</b> نقطة.\nشغال لحد <b>%s</b>.")
+         % (boost_title(kind), _num(out.get("points") or 0),
+            _num(out.get("balance") or 0),
+            until.astimezone(CAIRO).strftime("%Y-%m-%d") if until else "—"), back)
+
+
 def show_manage(chat_id, message_id, listing_id, tg_user):
     profile = get_profile(chat_id, tg_user)
     if not profile:
@@ -1963,6 +2102,14 @@ def show_manage(chat_id, message_id, listing_id, tg_user):
             kb.append([{"text": tr("⏸️ إيقاف مؤقت"), "callback_data": "mtoggle:%s" % listing_id}])
         else:
             kb.append([{"text": tr("▶️ تشغيل تاني"), "callback_data": "mtoggle:%s" % listing_id}])
+    boosts = live_boosts(listing_id)
+    if boosts:
+        text += "\n\n" + "\n".join(boost_line(k, v) for k, v in boosts.items())
+    if row.get("status") == "active":
+        if "pin" not in boosts:
+            kb.append([{"text": tr("📌 ثبّت في TOP"), "callback_data": "boost:%s:pin" % listing_id}])
+        if "feature" not in boosts:
+            kb.append([{"text": tr("⭐ إعلان مميز"), "callback_data": "boost:%s:feature" % listing_id}])
     kb.append([{"text": tr("👥 المستلمون"), "callback_data": "recv:%s" % listing_id}])
     if row.get("is_permanent"):
         text += tr("\n\n🔒 ده إعلان دائم، مش بيتوقف ولا بيتمسح.")
@@ -5056,6 +5203,14 @@ def on_callback(cb):
     if head == "mtoggle":
         answer_cb(cb_id)
         toggle_listing(chat_id, message_id, parts[1], tg_user)
+        return
+    if head == "boost":
+        answer_cb(cb_id)
+        show_boost(chat_id, message_id, parts[1], parts[2], tg_user)
+        return
+    if head == "boostbuy":
+        answer_cb(cb_id)
+        do_boost_buy(chat_id, message_id, parts[1], parts[2], parts[3], tg_user)
         return
     if head == "mdel":
         answer_cb(cb_id)

@@ -854,4 +854,38 @@ EN.update({
         'Open the app to see the details.',
     '⏳ <b>أماكن إعلانك «%s» قربت تخلص</b>\n\nفاضل <b>%s</b> من %s مكان. زوّد المكافأة أو زوّد الأماكن من «إعلاناتي» قبل ما الإعلان يقف.':
         '⏳ <b>The places on «%s» are almost gone</b>\n\n<b>%s</b> of %s places left. Raise the reward or add places from «My ads» before the ad stops.',
+    '📌 تثبيت في TOP':
+        '📌 Pin in TOP',
+    '⭐ إعلان مميز':
+        '⭐ Featured ad',
+    '📌 ثبّت في TOP':
+        '📌 Pin it in TOP',
+    '📌 مثبت لحد %s':
+        '📌 Pinned until %s',
+    '⭐ مميز لحد %s':
+        '⭐ Featured until %s',
+    'يوم · %s نقطة':
+        '1 day · %s points',
+    'أسبوع · %s نقطة':
+        '1 week · %s points',
+    '🔙 إدارة الإعلان':
+        '🔙 Manage the ad',
+    'الإعلان ده مش شغال، شغّله الأول وبعدين اعمل الترقية.':
+        'This ad is not running. Start it first, then buy the boost.',
+    'الترقية دي شغالة عندك بالفعل.':
+        'This boost is already running on your ad.',
+    'الإعلان ده مش موجود.':
+        'This ad does not exist.',
+    'نوع الترقية مش معروف.':
+        'Unknown boost type.',
+    'المدة دي مش متاحة.':
+        'That duration is not available.',
+    'مش قادر أنفّذ الترقية دلوقتي. جرّب تاني.':
+        'I cannot complete the boost right now. Try again.',
+    '📌 <b>تثبيت في TOP</b>\n\nإعلانك بيظهر في شريط مثبت فوق قايمة TOP.\nرصيدك: <b>%s</b> نقطة.\n\nاختار المدة:':
+        '📌 <b>Pin in TOP</b>\n\nYour ad shows in the pinned strip above the TOP list.\nYour balance: <b>%s</b> points.\n\nPick a duration:',
+    '⭐ <b>إعلان مميز</b>\n\nإعلانك بيظهر بإطار مميز في القايمة.\nرصيدك: <b>%s</b> نقطة.\n\nاختار المدة:':
+        '⭐ <b>Featured ad</b>\n\nYour ad shows with a highlighted frame in the list.\nYour balance: <b>%s</b> points.\n\nPick a duration:',
+    '✅ <b>%s اتفعّل</b>\n\nاتخصم <b>%s</b> نقطة من رصيدك.\nرصيدك دلوقتي: <b>%s</b> نقطة.\nشغال لحد <b>%s</b>.':
+        '✅ <b>%s is live</b>\n\n<b>%s</b> points were taken from your balance.\nYour balance now: <b>%s</b> points.\nRunning until <b>%s</b>.',
 })

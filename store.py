@@ -197,6 +197,20 @@ class Store:
             "order": "created_at.desc", "limit": "30",
         })
 
+    # ---------- the points sink: pin and feature ----------
+    def ad_boost_prices(self):
+        return self._rpc("bot_ad_boost_prices", {}) or {}
+
+    def ad_boosts(self, listing_id):
+        rows = self._select("bot_ad_boost", {
+            "listing_id": "eq.%s" % listing_id, "select": "kind,expires_at"}) or []
+        return {r.get("kind"): r.get("expires_at") for r in rows}
+
+    def buy_ad_boost(self, user_id, listing_id, kind, days=7):
+        return self._rpc("bot_ad_boost_buy", {
+            "p_user": user_id, "p_listing": listing_id,
+            "p_kind": kind, "p_days": int(days)}) or {}
+
     def listing_claims(self, listing_id):
         rows = self._select("claims", {
             "listing_id": "eq.%s" % listing_id,

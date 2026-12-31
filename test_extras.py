@@ -38,6 +38,13 @@ AWARDED = {}
 GROUPS = {}
 PEOPLE = {"u1": 555001, "u2": 555002, "u3": 555003}
 CONTEST_ROWS = []
+BOOSTS = {}
+LISTING_ROW = {"id": "L1", "owner_id": "u1", "title": "إعلان تجربة", "type": "channel",
+               "status": "active", "reward_points": 1000, "held_points": 1000,
+               "telegram_ref": "https://t.me/example", "required_action": "انضم للقناة",
+               "is_permanent": False, "is_pinned": False}
+BOOST_PRICES = {"pin": {"1": 1000, "7": 6000}, "feature": {"1": 500, "7": 2500},
+                "labels": {"pin": "تثبيت في TOP", "feature": "إعلان مميز"}}
 CONTEST_WINDOW = {}
 PRIZE_PAID = set()
 ADDED = []
@@ -229,6 +236,30 @@ class FakeStore:
 
     def my_listings(self, user_id):
         return []
+
+    # the points sink: pin and feature
+    def listing(self, listing_id):
+        return dict(LISTING_ROW) if listing_id == "L1" else None
+
+    def ad_boost_prices(self):
+        return {k: dict(v) if isinstance(v, dict) else v for k, v in BOOST_PRICES.items()}
+
+    def ad_boosts(self, listing_id):
+        return dict(BOOSTS)
+
+    def buy_ad_boost(self, user_id, listing_id, kind, days=7):
+        price = BOOST_PRICES.get(kind, {}).get(str(days))
+        if price is None:
+            return {"ok": False, "error": "days"}
+        balance = BALANCE.get(user_id, 100)
+        if balance < price:
+            return {"ok": False, "error": "points", "need": price, "balance": balance}
+        if kind in BOOSTS:
+            return {"ok": False, "error": "already"}
+        BALANCE[user_id] = balance - price
+        BOOSTS[kind] = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=days)
+        return {"ok": True, "kind": kind, "days": days, "points": price,
+                "balance": BALANCE[user_id], "until": BOOSTS[kind].isoformat()}
 
     def pending_claims(self, owner_id, limit=20):
         return []
@@ -2420,6 +2451,82 @@ check("31g a refused copy is remembered and not retried",
       _refused == {} and _gs.data.get("group_rotation_dead:-100A") == [101],
       _gs.data.get("group_rotation_dead:-100A"))
 bot.call = _real_call
+
+# ---------------------------------------------------------------- the points sink in the bot
+bot.store = STORE
+BALANCE["u1"] = 7000
+mark = len(OUT)
+cb("manage:L1", MEMBER)
+body = "\n".join(texts(mark))
+keys = str(last_keys())
+check("32a manage shows both boosts and no live one yet",
+      "ثبّت في TOP" in keys and "إعلان مميز" in keys, keys[:200])
+
+mark = len(OUT)
+cb("boost:L1:pin", MEMBER)
+body = "\n".join(texts(mark))
+keys = str(last_keys())
+check("32b the pin screen offers the two prices from the database",
+      "1,000" in keys and "6,000" in keys and "اختار المدة" in body, keys[:300])
+check("32c both durations are buttons",
+      "boostbuy:L1:pin:1" in keys and "boostbuy:L1:pin:7" in keys, keys[:200])
+
+mark = len(OUT)
+cb("boostbuy:L1:pin:7", MEMBER)
+body = "\n".join(texts(mark))
+check("32d buying a week of pin takes the price from the balance",
+      BALANCE["u1"] == 1000 and "6,000" in body, (BALANCE["u1"], body[:200]))
+
+mark = len(OUT)
+cb("manage:L1", MEMBER)
+body = "\n".join(texts(mark))
+keys = str(last_keys())
+check("32e a live pin is shown with its date and its button is gone",
+      "مثبت لحد" in body and "boost:L1:pin" not in keys, (body[-200:], keys[:200]))
+check("32f the feature button is still there",
+      "boost:L1:feature" in keys, keys[:200])
+
+mark = len(OUT)
+cb("boost:L1:pin", MEMBER)
+body = "\n".join(texts(mark))
+check("32g a second pin of the same kind is refused",
+      "شغالة عندك بالفعل" in body and BALANCE["u1"] == 1000, body[:200])
+
+BALANCE["u1"] = 3000
+mark = len(OUT)
+cb("boostbuy:L1:feature:7", MEMBER)
+check("32h the feature can run beside the pin",
+      "feature" in BOOSTS and BALANCE["u1"] == 500, BALANCE["u1"])
+
+BOOSTS.pop("feature", None)
+BALANCE["u1"] = 100
+mark = len(OUT)
+cb("boostbuy:L1:feature:1", MEMBER)
+body = "\n".join(texts(mark))
+check("32i no points means no boost and the numbers are shown",
+      "مش كافي" in body and "500" in body and BALANCE["u1"] == 100, body[:200])
+
+LISTING_ROW["status"] = "paused"
+mark = len(OUT)
+cb("boost:L1:feature", MEMBER)
+body = "\n".join(texts(mark))
+check("32j a paused ad cannot be boosted", "مش شغال" in body, body[:200])
+LISTING_ROW["status"] = "active"
+
+OTHER = {"id": 555003, "username": "other", "first_name": "عضو تاني"}
+BALANCE["u3"] = 9000
+mark = len(OUT)
+cb("manage:L1", OTHER)
+body = "\n".join(texts(mark))
+check("32k someone else's ad is refused", "مش بتاعك" in body, body[:200])
+
+BALANCE["u1"] = 100
+BOOSTS.clear()
+mark = len(OUT)
+cb("boost:L1:pin", MEMBER)
+body = "\n".join(texts(mark))
+check("32l the pin screen shows the member's own balance",
+      "100" in body, body[:200])
 
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))

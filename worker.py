@@ -175,6 +175,12 @@ def sweep_forever():
         except Exception:
             log.exception("slot alert sweep crashed")
         try:
+            told = bot.tickets_sweep()
+            if told:
+                log.info("ticket sweep: %s member(s) with a new ticket", told)
+        except Exception:
+            log.exception("ticket sweep crashed")
+        try:
             bot.notice_sweep()
         except Exception:
             log.exception("notice sweep crashed")

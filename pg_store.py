@@ -213,6 +213,13 @@ class PgStore:
                         (user_id, listing_id, kind, int(days)))
         return (row or {}).get("j") or {}
 
+    # ---------- «عندي مشكلة» tickets from the app ----------
+    def tickets_due(self, limit=20):
+        return self._all("select * from public.bot_tickets_due(%s)", (int(limit),))
+
+    def ticket_mark(self, user_id):
+        return self._exec("select public.bot_ticket_mark(%s)", (user_id,))
+
     # ---------- listings: writing ----------
     def credit_stars_payment(self, user_id, telegram_id, package, points, stars, charge_id,
                              provider_charge_id=None, payload=None, raw=None):

@@ -45,6 +45,8 @@ LISTING_ROW = {"id": "L1", "owner_id": "u1", "title": "إعلان تجربة", "
                "is_permanent": False, "is_pinned": False}
 BOOST_PRICES = {"pin": {"1": 1000, "7": 6000}, "feature": {"1": 500, "7": 2500},
                 "labels": {"pin": "تثبيت في TOP", "feature": "إعلان مميز"}}
+TICKETS = []
+TICKETS_MARKED = []
 CONTEST_WINDOW = {}
 PRIZE_PAID = set()
 ADDED = []
@@ -246,6 +248,12 @@ class FakeStore:
 
     def ad_boosts(self, listing_id):
         return dict(BOOSTS)
+
+    def tickets_due(self, limit=20):
+        return [dict(t) for t in TICKETS if t["user_id"] not in TICKETS_MARKED]
+
+    def ticket_mark(self, user_id):
+        TICKETS_MARKED.append(user_id)
 
     def buy_ad_boost(self, user_id, listing_id, kind, days=7):
         price = BOOST_PRICES.get(kind, {}).get(str(days))
@@ -2527,6 +2535,23 @@ cb("boost:L1:pin", MEMBER)
 body = "\n".join(texts(mark))
 check("32l the pin screen shows the member's own balance",
       "100" in body, body[:200])
+
+# ---------------------------------------------------------------- the app's tickets reach the admin
+TICKETS.append({"user_id": "u1", "member_code": 1042, "display_name": "عضو تجربة",
+                "open_count": 2, "newest": "الإعلان مش بيظهر في القايمة", "kinds": "ad,app"})
+mark = len(OUT)
+told = bot.tickets_sweep()
+body = "\n".join(texts(mark))
+check("33a a waiting ticket reaches the administrator once",
+      told == 1 and "تذكرة جديدة" in body and "عضو تجربة" in body, (told, body[:200]))
+check("33b the ticket text and its kind are in the message",
+      "الإعلان مش بيظهر في القايمة" in body and "إعلان" in body, body[:300])
+check("33c the queue is marked so the same member is not reported twice",
+      TICKETS_MARKED == ["u1"] and bot.tickets_sweep() == 0, TICKETS_MARKED)
+
+mark = len(OUT)
+check("33d nothing waiting means no message at all",
+      bot.tickets_sweep() == 0 and texts(mark) == [], texts(mark))
 
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))

@@ -35,6 +35,7 @@ on:
       - "sql/bot_webapp_opens.sql"
       - "sql/bot_ad_boost.sql"
       - "sql/bot_ad_boost_v2.sql"
+      - "sql/bot_webapp_ticket_skip_test.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -88,3 +89,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp_opens.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_ad_boost.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_ad_boost_v2.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp_ticket_skip_test.sql

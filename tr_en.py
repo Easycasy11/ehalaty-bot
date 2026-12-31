@@ -888,4 +888,6 @@ EN.update({
         '⭐ <b>Featured ad</b>\n\nYour ad shows with a highlighted frame in the list.\nYour balance: <b>%s</b> points.\n\nPick a duration:',
     '✅ <b>%s اتفعّل</b>\n\nاتخصم <b>%s</b> نقطة من رصيدك.\nرصيدك دلوقتي: <b>%s</b> نقطة.\nشغال لحد <b>%s</b>.':
         '✅ <b>%s is live</b>\n\n<b>%s</b> points were taken from your balance.\nYour balance now: <b>%s</b> points.\nRunning until <b>%s</b>.',
+    '📨 <b>تذكرة جديدة من التطبيق</b>\n\nالعضو: %s · المعرف %s\nالنوع: %s\nعدد التذاكر المفتوحة: <b>%s</b>\n\nآخر اللي كتبه:\n%s':
+        '📨 <b>A new ticket from the app</b>\n\nMember: %s · ID %s\nKind: %s\nOpen tickets: <b>%s</b>\n\nWhat they wrote last:\n%s',
 })

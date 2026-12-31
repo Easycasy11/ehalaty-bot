@@ -211,6 +211,13 @@ class Store:
             "p_user": user_id, "p_listing": listing_id,
             "p_kind": kind, "p_days": int(days)}) or {}
 
+    # ---------- «عندي مشكلة» tickets from the app ----------
+    def tickets_due(self, limit=20):
+        return self._rpc("bot_tickets_due", {"p_limit": int(limit)}) or []
+
+    def ticket_mark(self, user_id):
+        return self._rpc("bot_ticket_mark", {"p_user": user_id})
+
     def listing_claims(self, listing_id):
         rows = self._select("claims", {
             "listing_id": "eq.%s" % listing_id,

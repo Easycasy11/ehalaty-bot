@@ -1377,6 +1377,46 @@ def notify_admins(text, keyboard=None):
     return True
 
 
+TICKET_KINDS = {"ad": "إعلان", "points": "نقاط", "proof": "إثبات",
+                "app": "التطبيق", "other": "حاجة تانية"}
+
+
+def ticket_kind_word(kind):
+    return tr(TICKET_KINDS.get(kind, "حاجة تانية"))
+
+
+def tickets_sweep(limit=20):
+    """Hand the administrator the «عندي مشكلة» tickets the app wrote.
+
+    One message per member with however many tickets they have open, then the
+    queue is marked so the same member is not reported twice."""
+    try:
+        rows = store.tickets_due(limit=limit)
+    except StoreError as exc:
+        log.error("tickets_due failed: %s", exc)
+        return 0
+    told = 0
+    for row in rows or []:
+        kinds = ", ".join(ticket_kind_word(k.strip())
+                          for k in str(row.get("kinds") or "").split(",") if k.strip())
+        name = row.get("display_name") or ""
+        code = row.get("member_code")
+        text = tr("📨 <b>تذكرة جديدة من التطبيق</b>\n\n"
+                  "العضو: %s · المعرف %s\nالنوع: %s\nعدد التذاكر المفتوحة: <b>%s</b>\n\n"
+                  "آخر اللي كتبه:\n%s") % (
+            html.escape(name), code_text(code) if code else "—", kinds or "—",
+            _num(row.get("open_count") or 0), html.escape(str(row.get("newest") or "")[:600]))
+        if notify_admins(text):
+            try:
+                store.ticket_mark(row.get("user_id"))
+            except StoreError as exc:
+                log.error("ticket_mark failed for %s: %s", row.get("user_id"), exc)
+            told += 1
+    if told:
+        log.info("ticket sweep: %s member(s) reported", told)
+    return told
+
+
 def submit_proof(chat_id, tg_user, text, photo_file_id=None):
     session = SESSIONS.get(chat_id) or {}
     listing_id = session.get("listing_id")

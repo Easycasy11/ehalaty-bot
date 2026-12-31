@@ -744,7 +744,7 @@ function statsSection() {
     </div>
     <div class="grid2">
       <div class="stat"><div class="ic">📋</div><b>${num(me.tasks)}</b><span>مهامك</span></div>
-      <div class="stat"><div class="ic">📈</div><b>${num(me.tasks_week)}</b><span>آخر ٧ أيام</span></div>
+      <div class="stat"><div class="ic">📊</div><b>${num(me.tasks_week)}</b><span>آخر ٧ أيام</span></div>
       <div class="stat"><div class="ic">💰</div><b>${num(me.points_from_tasks)}</b><span>نقاط من المهام</span></div>
       <div class="stat"><div class="ic">🤝</div><b>${num(me.referrals_confirmed)}</b><span>إحالاتك المؤكدة</span></div>
     </div>

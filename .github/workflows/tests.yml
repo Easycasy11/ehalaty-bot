@@ -30,3 +30,5 @@ jobs:
         run: python3 test_daily.py
       - name: three languages
         run: python3 i18n_flows.py
+      - name: the app's three languages are current
+        run: python3 site_i18n.py --check

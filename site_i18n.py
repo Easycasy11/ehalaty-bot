@@ -1,67 +1,77 @@
-"""Build site/app/i18n.json from the bot's own translation tables.
+"""Write site/app/i18n.json from the app's own table.
 
-The app speaks the bot's three languages, and the words are the bot's words: this
-script takes the app's own strings, looks each one up in tr_en.py / tr_ru.py, and
-writes only the ones the bot already translates. A string the bot does not
-translate stays Arabic in the app, which is exactly the rule: no new translation
-invented for the app.
+The app speaks the bot's three languages: Arabic as written in app.js, and the
+English and Russian of site_i18n_src.py. The words are the bot's words — points,
+ad, task, reward, proof, claim, balance, referral link — so a member reads the
+same thing in the bot and in the app.
 
-Run by .github/workflows/site-deploy.yml before publishing, and by hand:
+Run by .github/workflows/site-deploy.yml before publishing, by tests.yml as a
+check (--check refuses a stale or incomplete file), and by hand:
 
     python3 site_i18n.py
+    python3 site_i18n.py --check
 """
 import json
 import os
 import re
 import sys
 
-from tr_en import EN
-from tr_ru import RU
+from site_i18n_src import EN, RU, PATTERNS
 
-APP_DIR = os.path.join("site", "app")
-FILES = ["app.js", "index.html"]
-OUT = os.path.join(APP_DIR, "i18n.json")
+OUT = os.path.join("site", "app", "i18n.json")
 
-# Arabic strings the app can show, taken from the files themselves: a JS string
-# literal or an HTML text/attribute value that carries Arabic letters.
-ARABIC = re.compile(r"[\u0600-\u06FF]")
-LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'|>([^<>]+)<')
+# Nothing in the app may promise money, profit or a guaranteed result. These are
+# the words that would: the check below refuses a translation carrying them.
+BANNED = (
+    "profit", "earn money", "guarantee", "guaranteed", "income", "passive",
+    "прибыль", "заработок", "гарант", "доход",
+)
 
 
-def strings_in(path):
-    found = set()
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    for m in LITERAL.finditer(text):
-        raw = m.group(1) or m.group(2) or m.group(3) or ""
-        raw = raw.strip()
-        if raw and ARABIC.search(raw):
-            found.add(raw)
-    return found
+def build():
+    for key in EN:
+        if key not in RU:
+            raise SystemExit("missing Russian for: %r" % key)
+    for key in RU:
+        if key not in EN:
+            raise SystemExit("missing English for: %r" % key)
+    for lang, table in (("en", EN), ("ru", RU)):
+        for key, value in table.items():
+            low = value.lower()
+            for word in BANNED:
+                if word in low:
+                    raise SystemExit("%s translation of %r carries %r" % (lang, key, word))
+    data = {
+        "en": dict(sorted(EN.items())),
+        "ru": dict(sorted(RU.items())),
+        "patterns": {
+            "en": [list(p) for p in PATTERNS["en"]],
+            "ru": [list(p) for p in PATTERNS["ru"]],
+        },
+    }
+    return data
 
 
 def main():
-    wanted = set()
-    for name in FILES:
-        path = os.path.join(APP_DIR, name)
-        if os.path.exists(path):
-            wanted |= strings_in(path)
-    table = {}
-    for lang, source in (("en", EN), ("ru", RU)):
-        picked = {key: source[key] for key in wanted if key in source}
-        if picked:
-            table[lang] = picked
+    check = "--check" in sys.argv[1:]
+    data = build()
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+    if check:
+        current = ""
+        if os.path.exists(OUT):
+            with open(OUT, encoding="utf-8") as fh:
+                current = fh.read()
+        if current != text:
+            raise SystemExit("%s is stale: run python3 site_i18n.py" % OUT)
+        print("i18n.json is current: %d strings in en, %d in ru, %d patterns each"
+              % (len(data["en"]), len(data["ru"]), len(data["patterns"]["en"])))
+        return
     with open(OUT, "w", encoding="utf-8") as fh:
-        json.dump(table, fh, ensure_ascii=False, separators=(",", ":"))
-    size = os.path.getsize(OUT)
-    print("app strings with Arabic: %d" % len(wanted))
-    for lang in ("en", "ru"):
-        print("  %s: %d translated by the bot" % (lang, len(table.get(lang, {}))))
-    print("wrote %s (%d bytes)" % (OUT, size))
-    if size > 60000:
-        print("::warning::i18n.json is large; check that the app is not carrying the whole table")
-    return 0
+        fh.write(text)
+    print("wrote %s: %d strings in en, %d in ru, %d patterns each (%d bytes)"
+          % (OUT, len(data["en"]), len(data["ru"]), len(data["patterns"]["en"]),
+             os.path.getsize(OUT)))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

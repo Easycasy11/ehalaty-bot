@@ -25,6 +25,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: the three languages are current
+        run: python3 site_i18n.py --check
       - name: deploy
         env:
           SURGE_TOKEN: ${{ secrets.SURGE_TOKEN }}

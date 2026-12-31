@@ -21,6 +21,90 @@ const CACHE_KEY = "ehalaty_app_cache_v3";
 const CACHE_MAX_AGE = 6 * 60 * 60 * 1000;
 const FIRST_PAGE = 12;
 
+// ---- the bot's three languages, in the app -------------------------------
+// Arabic is what the app is written in. English and Russian come from
+// i18n.json, written by site_i18n.py from the bot's own words: points, ad,
+// task, reward, proof, claim, balance, referral link. Nothing here is invented
+// for the app, and nothing promises money.
+const LANG_KEY = "ehalaty_app_lang";
+const LANGS = ["ar", "en", "ru"];
+const RTL = { ar: "rtl", en: "ltr", ru: "ltr" };
+const ARABIC = /[\u0600-\u06FF]/;
+let I18N = { en: {}, ru: {}, patterns: { en: [], ru: [] } };
+
+function langNow() {
+  return LANGS.indexOf(state.lang) >= 0 ? state.lang : "ar";
+}
+
+async function loadI18n() {
+  try {
+    const res = await fetch("i18n.json", { cache: "no-cache" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.en && data.ru) I18N = data;
+  } catch (err) { /* Arabic stays; the app still works */ }
+}
+
+// One rendered string in the chosen language, or null when there is no word for
+// it. A string the table does not carry stays as it is, which is the honest
+// answer: no invented translation.
+function trOne(text, lang) {
+  if (!text || !lang || lang === "ar") return null;
+  const table = I18N[lang] || {};
+  if (Object.prototype.hasOwnProperty.call(table, text)) return table[text];
+  const patterns = (I18N.patterns && I18N.patterns[lang]) || [];
+  for (let i = 0; i < patterns.length; i += 1) {
+    const re = new RegExp(patterns[i][0]);
+    if (re.test(text)) return text.replace(re, patterns[i][1]);
+  }
+  return null;
+}
+
+// Translate what is already on the page: every text node that carries Arabic,
+// then the placeholders and titles a member reads. Numbers, names and the
+// member's own ad text never match the table, so they are left alone.
+function translateDom(root) {
+  const lang = langNow();
+  if (lang === "ar" || !root) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    const raw = node.nodeValue || "";
+    const key = raw.trim();
+    if (!key || !ARABIC.test(key)) continue;
+    const out = trOne(key, lang);
+    if (out != null) node.nodeValue = raw.replace(key, out);
+  }
+  const attrs = ["placeholder", "title", "aria-label"];
+  const holders = root.querySelectorAll("[placeholder],[title],[aria-label]");
+  for (let i = 0; i < holders.length; i += 1) {
+    for (let a = 0; a < attrs.length; a += 1) {
+      const value = holders[i].getAttribute(attrs[a]);
+      if (!value || !ARABIC.test(value)) continue;
+      const out = trOne(value.trim(), lang);
+      if (out != null) holders[i].setAttribute(attrs[a], out);
+    }
+  }
+}
+
+// The language a member picked, applied to the page itself: direction first, so
+// Russian and English read left to right, then the words.
+function applyLang(lang) {
+  state.lang = LANGS.indexOf(lang) >= 0 ? lang : "ar";
+  store.set(LANG_KEY, state.lang);
+  document.documentElement.lang = state.lang;
+  document.documentElement.dir = RTL[state.lang];
+  const row = $("langs");
+  if (row) {
+    for (const b of row.querySelectorAll("button")) {
+      b.classList.toggle("on", b.dataset.lang === state.lang);
+    }
+  }
+  translateDom(document.body);
+}
+
 const tg = (window.Telegram && window.Telegram.WebApp) || null;
 
 // Some in-app webviews refuse localStorage outright. Reading it must never be
@@ -164,6 +248,7 @@ let state = {
   fkind: "all",        // ads filter: type
   freward: 0,          // ads filter: minimum reward
   fleft: false,        // ads filter: only with places left
+  lang: "ar",         // the bot's three: ar (as written) | en | ru
   suggest: null,       // «إعلانات مقترحة ليك»
   daily: null,         // the daily login bonus for today
   stats: null,         // the owner's per-ad numbers
@@ -171,6 +256,8 @@ let state = {
 };
 
 function toast(text) {
+  const said = trOne(String(text || "").trim(), langNow());
+  if (said != null) text = said;
   const old = document.querySelector(".toast");
   if (old) old.remove();
   const el = document.createElement("div");
@@ -181,6 +268,11 @@ function toast(text) {
 }
 
 function showError(message, hint, retry, code) {
+  const lang = langNow();
+  const m = trOne(String(message || "").trim(), lang);
+  if (m != null) message = m;
+  const h = trOne(String(hint || "").trim(), lang);
+  if (h != null) hint = h;
   $("tabs").hidden = true;
   $("main").innerHTML = `<div class="error"><span class="ic">⚠️</span>${esc(message)}`
     + `${hint ? `<div class="note">${esc(hint)}</div>` : ""}`
@@ -616,6 +708,7 @@ function render() {
     if (state.daily === null) loadDaily();
   }
   if (state.tab === "ads" && state.seg === "mine" && state.stats === null) loadStats();
+  translateDom(document.body);
   window.scrollTo({ top: 0 });
 }
 
@@ -919,6 +1012,18 @@ async function refresh(token, quiet) {
 }
 
 async function boot() {
+  state.lang = store.get(LANG_KEY) || "ar";
+  await loadI18n();
+  applyLang(state.lang);
+  const langRow = $("langs");
+  if (langRow) {
+    langRow.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-lang]");
+      if (!b) return;
+      applyLang(b.dataset.lang);
+      render();
+    });
+  }
   const cached = readCache();
   const saved = store.get(TOKEN_KEY) || "";
   if (cached) {

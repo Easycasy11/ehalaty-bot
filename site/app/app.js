@@ -427,7 +427,9 @@ function boostLine(l) {
   const live = (state.boosts || {})[l.id];
   const pin = prices.pin || { points: 6000, days: 7 };
   const feat = prices.feature || { points: 2500, days: 7 };
-  const until = (d) => (d ? new Date(d).toLocaleDateString(state.lang === "ar" ? "ar-EG" : state.lang) : "");
+  // Latin digits even in Arabic: the rest of the app counts in Latin digits, and a
+  // date in Arabic-Indic digits next to them reads like a different number.
+  const until = (d) => (d ? new Date(d).toLocaleDateString(state.lang === "ar" ? "ar-EG-u-nu-latn" : state.lang) : "");
   if (l.status !== "active") return "";
   const rows = [];
   if (live && live.kind === "pin") {

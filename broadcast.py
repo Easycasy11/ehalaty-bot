@@ -70,6 +70,39 @@ TEXTS["contest-2026-12-21"] = {
            "ℹ️ Призы — это баллы внутри бота, не деньги."),
 }
 
+# The app is live. The owner approved these words on 2026-12-31, verbatim, and
+# asked for no profit promise and no points framed as earnings: the only number
+# in it is the daily bonus he wrote himself.
+TEXTS["app-2026-12-31"] = {
+    "ar": ("🚀 تطبيق إحالاتي بقى شغال!\n\n"
+           "دلوقتي تقدر تفتح إحالاتي كتطبيق جوه تيليجرام — أسرع وأسهل من الأزرار.\n\n"
+           "📣 شوف الإعلانات وافلترها زي ما تحب\n"
+           "📤 أضف إعلانك من جوه التطبيق\n"
+           "💰 تابع رصيدك وسجل نقاطك\n"
+           "🏆 شوف ترتيبك في TOP والمسابقة\n"
+           "🔥 خد مكافأة الدخول اليومية 30 نقطة\n"
+           "🌐 التطبيق بثلاث لغات: عربي، إنجليزي، روسي\n\n"
+           "اضغط زر «🌐 التطبيق» في قائمة البوت وابدأ."),
+    "en": ("🚀 The Ehalaty app is live!\n\n"
+           "You can now open Ehalaty as an app inside Telegram — faster and easier than the buttons.\n\n"
+           "📣 Browse the ads and filter them how you like\n"
+           "📤 Add your ad from inside the app\n"
+           "💰 Follow your balance and your points history\n"
+           "🏆 See your place in TOP and in the contest\n"
+           "🔥 Take the daily login bonus, 30 points\n"
+           "🌐 The app speaks three languages: Arabic, English, Russian\n\n"
+           "Tap «🌐 App» in the bot menu and start."),
+    "ru": ("🚀 Приложение Ehalaty запущено!\n\n"
+           "Теперь Ehalaty открывается как приложение внутри Telegram — быстрее и удобнее кнопок.\n\n"
+           "📣 Смотри объявления и фильтруй их как хочешь\n"
+           "📤 Добавляй своё объявление прямо из приложения\n"
+           "💰 Следи за балансом и историей баллов\n"
+           "🏆 Смотри своё место в TOP и в конкурсе\n"
+           "🔥 Забирай ежедневный бонус за вход — 30 баллов\n"
+           "🌐 Приложение говорит на трёх языках: арабский, английский, русский\n\n"
+           "Нажми «🌐 Приложение» в меню бота и начинай."),
+}
+
 TEXT = TEXTS.get(CAMPAIGN) or TEXTS["crypto-prices-2026-12-18"]
 
 

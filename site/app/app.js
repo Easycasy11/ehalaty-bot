@@ -954,6 +954,7 @@ async function showCard() {
         <button class="yes" id="card-share">شارك الكارت</button>
         <button class="no" id="card-save">نزّل الصورة</button>
       </div>`;
+    translateDom(box);
     const share = $("card-share");
     if (share) share.addEventListener("click", () => sendCard(blob, url));
     const save = $("card-save");

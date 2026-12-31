@@ -31,6 +31,7 @@ on:
       - "sql/claim_check.sql"
       - "sql/bot_webapp_v2.sql"
       - "sql/bot_webapp_v3.sql"
+      - "sql/bot_webapp_v4.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -80,3 +81,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/claim_check.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp_v2.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp_v3.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp_v4.sql

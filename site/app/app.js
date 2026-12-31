@@ -1537,8 +1537,13 @@ async function boot() {
     langRow.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-lang]");
       if (!b) return;
+      if (b.dataset.lang === state.lang) return;
       applyLang(b.dataset.lang);
       render();
+      // A text node that was translated cannot be translated back, so the one
+      // honest switch is a fresh boot in the picked language. The cached
+      // screen makes it instant.
+      setTimeout(() => location.reload(), 60);
     });
   }
   const cached = readCache();

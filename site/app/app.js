@@ -189,16 +189,40 @@ function initData() {
   return m ? decodeURIComponent(m[1]) : "";
 }
 
-async function rpc(fn, body) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${SUPABASE_KEY}`,
-    },
-    body: JSON.stringify(body || {}),
-  });
+// A weak network is the normal case on a phone in Egypt: a request that never
+// answers must not leave the screen spinning. Reads get 15 seconds and one
+// quiet retry; a write is never retried, because a second attempt could charge
+// the member twice.
+const RPC_TIMEOUT = 15000;
+const READ_RPCS = { bot_webapp_data: 1, bot_webapp_me: 1, bot_webapp_suggest: 1,
+                    bot_webapp_boosts: 1, bot_webapp_ledger: 1 };
+
+async function rpc(fn, body, attempt) {
+  const tries = attempt || 1;
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, RPC_TIMEOUT) : null;
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+      },
+      body: JSON.stringify(body || {}),
+      signal: ctl ? ctl.signal : undefined,
+    });
+  } catch (err) {
+    if (timer) clearTimeout(timer);
+    if (READ_RPCS[fn] && tries < 2) {
+      await new Promise((done) => setTimeout(done, 800));
+      return rpc(fn, body, tries + 1);
+    }
+    const slow = ctl && ctl.signal && ctl.signal.aborted;
+    throw new Error(slow ? "النت ضعيف — جرّب تاني." : String((err && err.message) || err));
+  }
+  if (timer) clearTimeout(timer);
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
@@ -712,7 +736,10 @@ const LEVEL_ICON = { bronze: "🥉", silver: "🥈", gold: "🥇" };
 function statsSection() {
   const me = state.me;
   if (me === null) return `<div class="sk"><i></i><i></i><i></i></div>`;
-  if (state.meError) return `<div class="note">${esc(state.meError)}</div>`;
+  if (state.meError) {
+    return `<div class="card"><div class="note">${esc(state.meError)}</div>
+      <div class="acts"><button class="yes" id="me-retry">جرّب تاني</button></div></div>`;
+  }
   const level = me.level || "bronze";
   const word = LEVEL_WORD[level] || LEVEL_WORD.bronze;
   const icon = LEVEL_ICON[level] || LEVEL_ICON.bronze;
@@ -752,7 +779,208 @@ function statsSection() {
       <div class="row"><span class="nm">إحالاتك المعلقة</span><span class="val">${num(me.referrals_pending)}</span></div>
       <div class="row"><span class="nm">ترتيبك في TOP</span><span class="val">${num(me.rank_top)}</span></div>
       <div class="row"><span class="nm">ترتيبك في النشطين</span><span class="val">${num(me.rank_actives)}</span></div>
+    </div>
+    <div class="card">
+      <div class="acts"><button class="yes" id="card-make">🎴 كارت إنجازي</button></div>
+      <div class="note">صورة فيها ملخص إنجازك من أرقامك الحقيقية، جاهزة للمشاركة.</div>
+      <div id="card-here"></div>
     </div>`;
+}
+
+// ---- «كارت إنجازي»: the member's own numbers as one picture --------------
+// Drawn on the phone, from the numbers the app already has, so nothing new is
+// asked of the database and no name or balance leaves the device until the
+// member himself sends the picture. No promise of money anywhere on it.
+const CARD_W = 1080;
+const CARD_H = 1350;
+
+// A word in the member's language, or the Arabic when the table has none.
+function word(text) {
+  return trOne(text, langNow()) || text;
+}
+
+function cardFont(px, weight) {
+  return `${weight || 700} ${px}px system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif`;
+}
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function achievementCanvas() {
+  const me = state.me;
+  if (!me || !me.ok) return null;
+  const c = document.createElement("canvas");
+  c.width = CARD_W;
+  c.height = CARD_H;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const rtl = langNow() !== "en" && langNow() !== "ru";
+  const x = rtl ? CARD_W - 84 : 84;
+  const align = rtl ? "right" : "left";
+
+  // the surface
+  const bg = g.createLinearGradient(0, 0, CARD_W, CARD_H);
+  bg.addColorStop(0, "#070b15");
+  bg.addColorStop(0.55, "#0b1224");
+  bg.addColorStop(1, "#101a33");
+  g.fillStyle = bg;
+  g.fillRect(0, 0, CARD_W, CARD_H);
+  const glow = g.createRadialGradient(CARD_W / 2, 220, 40, CARD_W / 2, 220, 620);
+  glow.addColorStop(0, "rgba(124,156,255,0.32)");
+  glow.addColorStop(1, "rgba(124,156,255,0)");
+  g.fillStyle = glow;
+  g.fillRect(0, 0, CARD_W, 780);
+  g.direction = rtl ? "rtl" : "ltr";
+  g.textAlign = align;
+  g.textBaseline = "alphabetic";
+
+  // brand
+  g.fillStyle = "#a3bcff";
+  g.font = cardFont(40, 800);
+  g.fillText(word("إحالاتي"), x, 132);
+  g.fillStyle = "#6b7a99";
+  g.font = cardFont(28, 500);
+  g.fillText(word("إحالاتي — المهام والنقاط"), x, 182);
+
+  // the level, opposite the brand
+  const level = me.level || "bronze";
+  const pill = `${LEVEL_ICON[level] || LEVEL_ICON.bronze} ${word(LEVEL_WORD[level] || LEVEL_WORD.bronze)}`;
+  g.font = cardFont(32, 700);
+  const pw = g.measureText(pill).width + 60;
+  const px = rtl ? 84 : CARD_W - 84 - pw;
+  g.fillStyle = "rgba(255,209,102,0.12)";
+  roundRect(g, px, 92, pw, 72, 36);
+  g.fill();
+  g.strokeStyle = "rgba(255,209,102,0.45)";
+  g.lineWidth = 2;
+  roundRect(g, px, 92, pw, 72, 36);
+  g.stroke();
+  g.fillStyle = "#ffd166";
+  g.textAlign = "center";
+  g.fillText(pill, px + pw / 2, 140);
+  g.textAlign = align;
+
+  // the headline number: what they actually finished
+  const week = Number(me.tasks_week || 0);
+  const total = Number(me.tasks || 0);
+  const big = week > 0 ? week : total;
+  const caption = week > 0 ? word("مهمة خلصتها في آخر ٧ أيام") : word("مهمة خلصتها");
+  g.fillStyle = "#f3f6fb";
+  g.font = cardFont(190, 800);
+  g.fillText(num(big), x, 470);
+  g.fillStyle = "#8e9bb3";
+  g.font = cardFont(40, 600);
+  g.fillText(caption, x, 545);
+
+  // the four numbers, in two rows of two
+  const stats = [
+    ["📋", num(total), word("مهامك")],
+    ["💰", num(me.points_from_tasks), word("نقاط من المهام")],
+    ["🤝", num(me.referrals_confirmed), word("إحالاتك المؤكدة")],
+    ["🏆", num(me.rank_top), word("ترتيبك في TOP")],
+  ];
+  const bw = (CARD_W - 168 - 32) / 2;
+  const bh = 200;
+  for (let i = 0; i < stats.length; i += 1) {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const bx = rtl ? CARD_W - 84 - bw - col * (bw + 32) : 84 + col * (bw + 32);
+    const by = 660 + row * (bh + 32);
+    g.fillStyle = "rgba(255,255,255,0.05)";
+    roundRect(g, bx, by, bw, bh, 28);
+    g.fill();
+    g.strokeStyle = "rgba(255,255,255,0.09)";
+    g.lineWidth = 2;
+    roundRect(g, bx, by, bw, bh, 28);
+    g.stroke();
+    g.textAlign = "center";
+    g.fillStyle = "#8e9bb3";
+    g.font = cardFont(34, 600);
+    g.fillText(stats[i][0], bx + bw / 2, by + 62);
+    g.fillStyle = "#f3f6fb";
+    g.font = cardFont(62, 800);
+    g.fillText(stats[i][1], bx + bw / 2, by + 132);
+    g.fillStyle = "#8e9bb3";
+    g.font = cardFont(26, 500);
+    g.fillText(stats[i][2], bx + bw / 2, by + 174);
+    g.textAlign = align;
+  }
+
+  // footer: where it came from, and who it belongs to
+  g.fillStyle = "#6b7a99";
+  g.font = cardFont(28, 500);
+  g.fillText("easy-cash-exchange.surge.sh", x, CARD_H - 96);
+  const code = state.data && state.data.me && state.data.me.member_code;
+  if (code) {
+    g.textAlign = rtl ? "left" : "right";
+    g.fillText(`${word("عضو")} ${code}`, rtl ? 84 : CARD_W - 84, CARD_H - 96);
+    g.textAlign = align;
+  }
+  g.fillStyle = "rgba(255,255,255,0.10)";
+  g.fillRect(84, CARD_H - 150, CARD_W - 168, 2);
+  return c;
+}
+
+function cardBlob(canvas) {
+  return new Promise((done) => {
+    if (canvas.toBlob) canvas.toBlob((b) => done(b), "image/png");
+    else done(null);
+  });
+}
+
+async function showCard() {
+  const box = $("card-here");
+  const canvas = achievementCanvas();
+  if (!canvas) {
+    toast("مش قادر أجهّز الكارت دلوقتي. جرّب تاني.");
+    return;
+  }
+  const blob = await cardBlob(canvas);
+  if (!blob) {
+    toast("مش قادر أجهّز الكارت دلوقتي. جرّب تاني.");
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  if (box) {
+    box.innerHTML = `<img class="cardart" src="${url}" alt="${esc(word("كارت إنجازي"))}">
+      <div class="acts">
+        <button class="yes" id="card-share">شارك الكارت</button>
+        <button class="no" id="card-save">نزّل الصورة</button>
+      </div>`;
+    const share = $("card-share");
+    if (share) share.addEventListener("click", () => sendCard(blob, url));
+    const save = $("card-save");
+    if (save) save.addEventListener("click", () => saveCard(url));
+  }
+  haptic("impactOccurred");
+}
+
+async function sendCard(blob, url) {
+  const file = typeof File === "function" ? new File([blob], "ehalaty-achievement.png", { type: "image/png" }) : null;
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (e) { /* the member closed the sheet, or the client refused: save it */ }
+  }
+  saveCard(url);
+}
+
+function saveCard(url) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "ehalaty-achievement.png";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  toast("اتحفظ الكارت في جهازك.");
 }
 
 function ticketSection() {
@@ -1006,6 +1234,10 @@ function wire() {
   const takeBtn = $("take-daily");
   if (takeBtn) takeBtn.addEventListener("click", takeDaily);
 
+  const meRetry = $("me-retry");
+  if (meRetry) meRetry.addEventListener("click", () => { state.me = null; loadMe(); });
+  const cardMake = $("card-make");
+  if (cardMake) cardMake.addEventListener("click", showCard);
   const tOpen = $("ticket-open");
   if (tOpen) tOpen.addEventListener("click", () => {
     state.ticket = true; state.ticketError = ""; render();

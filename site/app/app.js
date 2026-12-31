@@ -250,6 +250,12 @@ let state = {
   freward: 0,          // ads filter: minimum reward
   fleft: false,        // ads filter: only with places left
   lang: "ar",         // the bot's three: ar (as written) | en | ru
+  me: null,            // «إحصائياتي»: level, tasks, referrals, ranks
+  meError: "",
+  ticket: false,       // the «عندي مشكلة» form is open
+  ticketKind: "other",
+  ticketError: "",
+  ticketSent: false,
   suggest: null,       // «إعلانات مقترحة ليك»
   daily: null,         // the daily login bonus for today
   stats: null,         // the owner's per-ad numbers
@@ -290,6 +296,12 @@ function head(me) {
   $("code").textContent = me.member_code ? `عضو ${me.member_code}` : "";
   $("avatar").textContent = (me.name || "إ").trim().charAt(0);
   $("points").textContent = num(me.points);
+  const lvl = $("level");
+  if (lvl) {
+    const level = state.me && state.me.level;
+    lvl.hidden = !level;
+    if (level) lvl.textContent = `${LEVEL_ICON[level] || ""} ${LEVEL_WORD[level] || ""}`.trim();
+  }
   const badge = $("badge");
   const active = !!(state.actives && state.actives.badge && state.actives.badge.active);
   if (badge) badge.hidden = !active;
@@ -612,6 +624,63 @@ function ledgerSection() {
   return `<div class="card">${state.ledger.map(ledgerRow).join("")}</div>`;
 }
 
+// «إحصائياتي» — the member's own numbers, from one call. Nothing here is
+// invented: every figure is what the bot already counted.
+const LEVEL_WORD = { bronze: "برونزي", silver: "فضي", gold: "ذهبي" };
+const LEVEL_ICON = { bronze: "🥉", silver: "🥈", gold: "🥇" };
+
+function statsSection() {
+  const me = state.me;
+  if (me === null) return `<div class="sk"><i></i><i></i><i></i></div>`;
+  if (state.meError) return `<div class="note">${esc(state.meError)}</div>`;
+  const level = me.level || "bronze";
+  const word = LEVEL_WORD[level] || LEVEL_WORD.bronze;
+  const icon = LEVEL_ICON[level] || LEVEL_ICON.bronze;
+  const next = me.next_level_at
+    ? `<div class="note"><span>فاضل</span> <b>${num(me.to_next)}</b> <span>مهمة على المستوى اللي بعده.</span></div>`
+    : `<div class="note">وصلت أعلى مستوى.</div>`;
+  return `
+    <div class="card">
+      <div class="t"><span>${icon}</span><span>مستواك:</span><span>${word}</span>
+        <span class="tag">${num(me.tasks)} مهمة</span></div>
+      ${next}
+    </div>
+    <div class="card">
+      <div class="row"><span class="nm">مهامك</span><span class="val">${num(me.tasks)}</span></div>
+      <div class="row"><span class="nm">آخر ٧ أيام</span><span class="val">${num(me.tasks_week)}</span></div>
+      <div class="row"><span class="nm">نقاط من المهام</span><span class="val">${num(me.points_from_tasks)}</span></div>
+      <div class="row"><span class="nm">إحالاتك المؤكدة</span><span class="val">${num(me.referrals_confirmed)}</span></div>
+      <div class="row"><span class="nm">إحالاتك المعلقة</span><span class="val">${num(me.referrals_pending)}</span></div>
+      <div class="row"><span class="nm">ترتيبك في TOP</span><span class="val">${num(me.rank_top)}</span></div>
+      <div class="row"><span class="nm">ترتيبك في النشطين</span><span class="val">${num(me.rank_actives)}</span></div>
+    </div>`;
+}
+
+// «عندي مشكلة» — a ticket that reaches the bot's administrator, so nobody has to
+// hunt for a private message.
+function ticketSection() {
+  if (state.ticketSent) {
+    return `<div class="card"><div class="task">اتبعتت ✅ هنرد عليك في البوت.</div></div>`;
+  }
+  if (!state.ticket) {
+    return `<div class="card"><div class="acts"><button class="yes" id="ticket-open">عندي مشكلة</button></div></div>`;
+  }
+  const kinds = [["ad", "إعلان"], ["points", "نقاط"], ["proof", "إثبات"],
+                 ["app", "التطبيق"], ["other", "حاجة تانية"]];
+  return `
+    <div class="card">
+      <div class="t"><span>عندي مشكلة</span></div>
+      <div class="chips">${kinds.map(([k, label]) =>
+        `<button class="chip ${state.ticketKind === k ? "on" : ""}" data-tk="${k}">${label}</button>`).join("")}</div>
+      <textarea id="ticket-text" rows="4" placeholder="اكتب مشكلتك هنا">${esc(state.ticketText || "")}</textarea>
+      ${state.ticketError ? `<div class="note">${esc(state.ticketError)}</div>` : ""}
+      <div class="acts">
+        <button class="yes" id="ticket-send">ابعت للمالك</button>
+        <button class="no" id="ticket-cancel">إلغاء</button>
+      </div>
+    </div>`;
+}
+
 function meTab(data) {
   const me = data.me || {};
   const link = `${BOT_URL}?startapp=${encodeURIComponent(me.invite_code || "")}`;
@@ -622,6 +691,8 @@ function meTab(data) {
       <div class="task">النقاط بتتحوّل لك لما صاحب الإعلان يوافق على إثباتك.</div>
       <div class="acts"><button class="yes" id="howto-open">إزاي تكسب؟</button></div>
     </div>
+    <h2>إحصائياتي</h2>
+    ${statsSection()}
     <h2>مكافأة الدخول</h2>
     ${dailySection()}
     <h2>سجل النقاط</h2>
@@ -635,6 +706,8 @@ function meTab(data) {
       </div>
       <div class="note">اللينك بيفتح التطبيق على طول لصاحبك، والنقطة بتتحسب لما يكمّل أول مهمة.</div>
     </div>
+    <h2>عندي مشكلة؟</h2>
+    ${ticketSection()}
     <div class="note">شراء النقاط بالنجوم من جوه البوت.</div>`;
 }
 
@@ -734,6 +807,7 @@ function render() {
   if (state.tab === "me" && !state.howto) {
     if (state.ledger === null) loadLedger();
     if (state.daily === null) loadDaily();
+    if (state.me === null) loadMe();
   }
   if (state.tab === "ads" && state.seg === "mine" && state.stats === null) loadStats();
   translateDom(document.body);
@@ -821,6 +895,25 @@ function wire() {
   const takeBtn = $("take-daily");
   if (takeBtn) takeBtn.addEventListener("click", takeDaily);
 
+  const tOpen = $("ticket-open");
+  if (tOpen) tOpen.addEventListener("click", () => {
+    state.ticket = true; state.ticketError = ""; render();
+  });
+  const tCancel = $("ticket-cancel");
+  if (tCancel) tCancel.addEventListener("click", () => {
+    state.ticket = false; state.ticketError = ""; render();
+  });
+  const tSend = $("ticket-send");
+  if (tSend) tSend.addEventListener("click", submitTicket);
+  for (const chip of $("main").querySelectorAll("[data-tk]")) {
+    chip.addEventListener("click", () => {
+      const box = $("ticket-text");
+      if (box) state.ticketText = box.value;
+      state.ticketKind = chip.dataset.tk;
+      render();
+    });
+  }
+
   const howtoOpen = $("howto-open");
   if (howtoOpen) howtoOpen.addEventListener("click", () => { state.howto = true; render(); });
   const howtoGo = $("howto-go");
@@ -834,6 +927,48 @@ async function loadSuggest() {
     state.suggest = (out && out.ok && out.ads) || [];
   } catch (err) { state.suggest = []; }
   if (state.tab === "ads") render();
+}
+
+async function submitTicket() {
+  const box = $("ticket-text");
+  const text = String((box ? box.value : state.ticketText) || "").trim();
+  state.ticketText = text;
+  if (text.length < 5) {
+    state.ticketError = "اكتب 5 حروف على الأقل.";
+    render();
+    return;
+  }
+  try {
+    const out = await rpc("bot_webapp_ticket",
+      { p_token: state.token, p_kind: state.ticketKind, p_body: text });
+    if (out && out.ok) {
+      state.ticketSent = true;
+      state.ticket = false;
+      state.ticketText = "";
+      state.ticketError = "";
+      render();
+      return;
+    }
+    state.ticketError = (out && out.error === "too_many")
+      ? "عندك 3 تذاكر مفتوحة — استنى الرد."
+      : "مش قادر أبعت دلوقتي.";
+  } catch (err) {
+    state.ticketError = "مش قادر أبعت دلوقتي.";
+  }
+  render();
+}
+
+async function loadMe() {
+  if (!state.token || state.me !== null) return;
+  try {
+    const out = await rpc("bot_webapp_me", { p_token: state.token });
+    if (out && out.ok) { state.me = out; state.meError = ""; }
+    else { state.me = {}; state.meError = "مش قادر أجيب أرقامك دلوقتي."; }
+  } catch (err) {
+    state.me = {};
+    state.meError = "مش قادر أجيب أرقامك دلوقتي.";
+  }
+  if (state.tab === "me") render();
 }
 
 async function loadDaily() {
@@ -1103,6 +1238,7 @@ async function boot() {
     if (data.badges) state.badges = data.badges;
     writeCache(data);
     render();
+    loadMe();
   } catch (err) {
     if (state.data) return toast("مش قادر أحدّث الأرقام دلوقتي — دي آخر نسخة.");
     dropCache();

@@ -6,22 +6,19 @@
 -- A member's level comes from what they actually finished: confirmed claims.
 -- Nothing is bought, granted or guessed. The thresholds live in one row of
 -- app_settings so they can be changed without a deploy.
-insert into public.app_settings (key, text_value)
-values ('levels', '{"silver":10,"gold":50}')
-on conflict (key) do update set text_value = coalesce(public.app_settings.text_value, excluded.text_value);
+insert into public.app_settings (key, value)
+values ('level_silver', 10), ('level_gold', 50)
+on conflict (key) do nothing;
 
 create or replace function public.bot_member_level(p_tasks integer)
 returns text
 language sql stable
 as $fn$
-  with s as (select coalesce((select text_value::jsonb from public.app_settings where key = 'levels'),
-                             '{"silver":10,"gold":50}'::jsonb) as v)
   select case
-           when coalesce(p_tasks, 0) >= coalesce((v->>'gold')::int, 50) then 'gold'
-           when coalesce(p_tasks, 0) >= coalesce((v->>'silver')::int, 10) then 'silver'
+           when coalesce(p_tasks, 0) >= coalesce((select value from public.app_settings where key = 'level_gold'), 50) then 'gold'
+           when coalesce(p_tasks, 0) >= coalesce((select value from public.app_settings where key = 'level_silver'), 10) then 'silver'
            else 'bronze'
-         end
-    from s;
+         end;
 $fn$;
 
 -- The member's own numbers: what they finished, what it earned them, who they
@@ -76,10 +73,8 @@ begin
                               and c.reviewed_at >= v_week), 0);
 
   v_next := case v_level
-              when 'bronze' then coalesce((select (text_value::jsonb->>'silver')::int from public.app_settings
-                                            where key = 'levels'), 10)
-              when 'silver' then coalesce((select (text_value::jsonb->>'gold')::int from public.app_settings
-                                            where key = 'levels'), 50)
+              when 'bronze' then coalesce((select value from public.app_settings where key = 'level_silver'), 10)
+              when 'silver' then coalesce((select value from public.app_settings where key = 'level_gold'), 50)
               else null end;
 
   return jsonb_build_object(

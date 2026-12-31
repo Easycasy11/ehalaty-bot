@@ -41,12 +41,20 @@ def build():
             for word in BANNED:
                 if word in low:
                     raise SystemExit("%s translation of %r carries %r" % (lang, key, word))
+    def js(pair):
+        # JavaScript replaces with $1; the table is written Python-style so it
+        # reads like re.sub. Convert here, in one place.
+        repl = pair[1]
+        for n in range(1, 10):
+            repl = repl.replace("\\" + str(n), "$" + str(n))
+        return [pair[0], repl]
+
     data = {
         "en": dict(sorted(EN.items())),
         "ru": dict(sorted(RU.items())),
         "patterns": {
-            "en": [list(p) for p in PATTERNS["en"]],
-            "ru": [list(p) for p in PATTERNS["ru"]],
+            "en": [js(p) for p in PATTERNS["en"]],
+            "ru": [js(p) for p in PATTERNS["ru"]],
         },
     }
     return data

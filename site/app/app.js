@@ -133,7 +133,8 @@ const shareLink = (id, title) => "https://t.me/share/url?url="
 const when = (iso) => {
   try {
     const d = new Date(iso);
-    return d.toLocaleString("ar-EG", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const locale = langNow() === "ar" ? "ar-EG" : (langNow() === "ru" ? "ru-RU" : "en-GB");
+    return d.toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   } catch (e) { return ""; }
 };
 
@@ -565,12 +566,39 @@ function dailySection() {
     <div class="acts"><button class="yes" id="take-daily">خد الـ${num(d.amount)} نقطة</button></div></div>`;
 }
 
+// The bot's own words for every kind of movement, so the history reads the same
+// in all three languages. The database sends its Arabic label; this is the same
+// label in the language the member picked.
+const LEDGER_WORDS = {
+  reward: "مكافأة مهمة",
+  reward_out: "مكافأة إعلان دائم",
+  hold: "حجز مكافأة إعلان",
+  fee: "رسوم نشر إعلان",
+  refund: "استرجاع حجز",
+  clawback: "خصم مغادرة",
+  clawback_return: "رجوع خصم",
+  grant: "منحة",
+  stars: "شراء نقاط بالنجوم",
+  referral: "مكافأة إحالة",
+  starter: "رصيد البداية",
+  daily: "مكافأة الدخول اليومي",
+  contest: "جائزة المسابقة الأسبوعية",
+  merge: "دمج حساب",
+};
+
+function ledgerLabel(row) {
+  const word = LEDGER_WORDS[row.kind];
+  const said = word ? trOne(word, langNow()) : null;
+  if (said != null) return said;
+  return row.label || row.reason || "";
+}
+
 function ledgerRow(r) {
   const up = Number(r.delta) >= 0;
   return `
     <div class="led">
       <div class="ledl">
-        <b dir="auto">${esc(r.label || r.reason || "")}</b>
+        <b dir="auto">${esc(ledgerLabel(r))}</b>
         <small>${esc(when(r.at))}</small>
       </div>
       <div class="ledv ${up ? "up" : "down"}">${up ? "+" : "−"}${num(Math.abs(Number(r.delta) || 0))}</div>

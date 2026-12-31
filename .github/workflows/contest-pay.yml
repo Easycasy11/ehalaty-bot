@@ -1,0 +1,41 @@
+name: contest-pay
+
+# Pays the referral contest prizes through the bot's own path (ledger row with
+# the contest reason, the payout marker, and the winners' message). Dry by
+# default: apply=no prints the board and the total and moves nothing.
+# Dispatch only, and only when the owner has approved the payout.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "no = preview only, yes = move the points"
+        required: true
+        default: "no"
+
+permissions:
+  contents: read
+
+jobs:
+  pay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install -r requirements.txt
+      - name: pay the prizes
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          APPLY: ${{ github.event.inputs.apply }}
+        run: |
+          if [ "$APPLY" = "yes" ]; then
+            python3 contest_pay.py --apply
+          else
+            python3 contest_pay.py
+          fi

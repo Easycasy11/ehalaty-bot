@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#0f1720">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#070b15">
 <title>إحالاتي</title>
 <!-- Everything the first paint needs is in this file: no stylesheet request,
      no blocking third-party script. The Telegram SDK is deferred, so the page
@@ -13,15 +13,14 @@
 <link rel="dns-prefetch" href="https://telegram.org">
 <style>
 :root{
-  --bg:#0f1720; --card:#182230; --text:#f2f5f8; --muted:#93a3b5;
-  --accent:#2ea6ff; --accent-text:#04121f; --line:rgba(255,255,255,.09);
-  --ok:#38d39f; --warn:#ffb020; --bad:#ff6b6b; --chip:rgba(255,255,255,.06);
-  --radius:16px; --gap:12px; --pad:14px;
-}
-html[data-scheme="light"]{
-  --bg:#f6f8fa; --card:#ffffff; --text:#0f1b26; --muted:#6b7c8c;
-  --accent:#1f8fff; --accent-text:#ffffff; --line:rgba(15,27,38,.10);
-  --chip:rgba(15,27,38,.05);
+  --bg:#070b15; --bg2:#0c1222;
+  --card:rgba(255,255,255,.045); --card-solid:#121a2b;
+  --text:#f3f6fb; --muted:#8e9bb3;
+  --accent:#a3bcff; --accent-2:#7c9cff; --accent-text:#0a1020;
+  --gold:#ffd166;
+  --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.16);
+  --ok:#3ddc97; --warn:#ffb020; --bad:#ff6b6b; --chip:rgba(255,255,255,.06);
+  --radius:18px; --gap:12px; --pad:16px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
@@ -213,6 +212,61 @@ label.f input:focus,label.f select:focus{outline:2px solid var(--accent);outline
   font-style:normal
 }
 @media (prefers-reduced-motion:reduce){.sk i::after{animation:none}a.open:active,button.open:active{transform:none}}
+
+/* ---- one surface, one accent: the visual pass ------------------------------ */
+body{
+  background:
+    radial-gradient(120% 55% at 100% -10%, rgba(124,156,255,.20), transparent 60%),
+    radial-gradient(90% 45% at 0% 0%, rgba(163,188,255,.09), transparent 55%),
+    linear-gradient(180deg, var(--bg2), var(--bg) 45%);
+  background-attachment:fixed;
+}
+.bar{background:rgba(7,11,21,.88);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.balance{background:rgba(255,209,102,.10);border:1px solid rgba(255,209,102,.28);color:var(--gold)}
+.balance small{color:rgba(255,209,102,.75)}
+h2{font-size:12.5px;color:var(--muted);font-weight:800;letter-spacing:.01em;margin:16px 0 9px}
+.card{
+  background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.022));
+  border:1px solid var(--line);border-radius:18px;padding:14px;
+}
+.card .t .tag{background:rgba(255,255,255,.05)}
+.reward{color:var(--gold)}
+.bar-slots{background:rgba(255,255,255,.09)}
+.bar-slots i{background:linear-gradient(90deg,var(--accent-2),var(--accent))}
+a.open,button.open{background:var(--accent);color:var(--accent-text);border-radius:14px;box-shadow:0 6px 18px rgba(124,156,255,.22)}
+.tabs{background:rgba(9,13,25,.94);backdrop-filter:blur(16px);border-top:1px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+.tabs button{border-radius:16px;min-height:50px}
+.tabs button.on{background:var(--accent);color:var(--accent-text)}
+.row.me{background:rgba(163,188,255,.10)}
+.row.top1 .place{color:var(--gold)}
+/* the two-column stat cards */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.stat{
+  background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.022));
+  border:1px solid var(--line);border-radius:18px;padding:14px;
+  display:flex;flex-direction:column;gap:9px;
+}
+.stat .ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:18px;
+  background:rgba(163,188,255,.12);border:1px solid rgba(163,188,255,.18)}
+.stat b{font-size:22px;font-weight:800;letter-spacing:-.01em;line-height:1.1}
+.stat span{color:var(--muted);font-size:12px;font-weight:600}
+/* the level, with its progress */
+.lvl{display:flex;align-items:center;gap:12px}
+.lvl .medal{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;font-size:23px;
+  background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.28)}
+.lvl .lw{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
+.lvl .lw b{font-size:15.5px}
+.lvl .lw small{color:var(--muted);font-size:12px}
+.lvl .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:9px;padding:2px 8px;font-weight:700;white-space:nowrap}
+.xp{height:9px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden;margin-top:12px}
+.xp i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent-2),var(--accent));transition:width .45s ease}
+.xp-meta{display:flex;justify-content:space-between;color:var(--muted);font-size:11.5px;margin-top:7px;font-weight:600}
+/* the balance hero */
+.hero{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hero .big{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+.hero .big small{font-size:13px;font-weight:700;color:var(--muted);margin-inline-start:6px}
+.hero .coin{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;font-size:21px;
+  background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.3)}
 </style>
 </head>
 <body>

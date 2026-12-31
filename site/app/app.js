@@ -716,28 +716,45 @@ function statsSection() {
   const level = me.level || "bronze";
   const word = LEVEL_WORD[level] || LEVEL_WORD.bronze;
   const icon = LEVEL_ICON[level] || LEVEL_ICON.bronze;
-  const next = me.next_level_at
+  // The bar runs between this level's floor and the next level's floor, so it
+  // shows what this level still needs, not the whole ladder again.
+  const floors = { bronze: 0, silver: 10, gold: 50 };
+  const from = floors[level] != null ? floors[level] : 0;
+  const to = me.next_level_at;
+  const pct = to && to > from
+    ? Math.max(0, Math.min(100, Math.round(((me.tasks - from) / (to - from)) * 100)))
+    : 100;
+  const xp = to
+    ? `<div class="xp"><i style="width:${pct}%"></i></div>
+       <div class="xp-meta"><span>${num(me.tasks)} / ${num(to)}</span><span>مهمة</span></div>`
+    : `<div class="xp"><i style="width:100%"></i></div>
+       <div class="xp-meta"><span>${num(me.tasks)}</span><span>مهمة</span></div>`;
+  const next = to
     ? `<div class="note"><span>فاضل</span> <b>${num(me.to_next)}</b> <span>مهمة على المستوى اللي بعده.</span></div>`
     : `<div class="note">وصلت أعلى مستوى.</div>`;
   return `
     <div class="card">
-      <div class="t"><span>${icon}</span><span>مستواك:</span><span>${word}</span>
-        <span class="tag">${num(me.tasks)} مهمة</span></div>
+      <div class="lvl">
+        <div class="medal">${icon}</div>
+        <div class="lw"><b>${word}</b><small>مستواك:</small></div>
+        <span class="tag">${num(me.tasks)} مهمة</span>
+      </div>
+      ${xp}
       ${next}
     </div>
+    <div class="grid2">
+      <div class="stat"><div class="ic">📋</div><b>${num(me.tasks)}</b><span>مهامك</span></div>
+      <div class="stat"><div class="ic">📈</div><b>${num(me.tasks_week)}</b><span>آخر ٧ أيام</span></div>
+      <div class="stat"><div class="ic">💰</div><b>${num(me.points_from_tasks)}</b><span>نقاط من المهام</span></div>
+      <div class="stat"><div class="ic">🤝</div><b>${num(me.referrals_confirmed)}</b><span>إحالاتك المؤكدة</span></div>
+    </div>
     <div class="card">
-      <div class="row"><span class="nm">مهامك</span><span class="val">${num(me.tasks)}</span></div>
-      <div class="row"><span class="nm">آخر ٧ أيام</span><span class="val">${num(me.tasks_week)}</span></div>
-      <div class="row"><span class="nm">نقاط من المهام</span><span class="val">${num(me.points_from_tasks)}</span></div>
-      <div class="row"><span class="nm">إحالاتك المؤكدة</span><span class="val">${num(me.referrals_confirmed)}</span></div>
       <div class="row"><span class="nm">إحالاتك المعلقة</span><span class="val">${num(me.referrals_pending)}</span></div>
       <div class="row"><span class="nm">ترتيبك في TOP</span><span class="val">${num(me.rank_top)}</span></div>
       <div class="row"><span class="nm">ترتيبك في النشطين</span><span class="val">${num(me.rank_actives)}</span></div>
     </div>`;
 }
 
-// «عندي مشكلة» — a ticket that reaches the bot's administrator, so nobody has to
-// hunt for a private message.
 function ticketSection() {
   if (state.ticketSent) {
     return `<div class="card"><div class="task">اتبعتت ✅ هنرد عليك في البوت.</div></div>`;
@@ -767,8 +784,11 @@ function meTab(data) {
   return `
     <h2>رصيدي</h2>
     <div class="card">
-      <div class="t"><span>${num(me.points)} نقطة</span></div>
-      <div class="task">النقاط بتتحوّل لك لما صاحب الإعلان يوافق على إثباتك.</div>
+      <div class="hero">
+        <div class="big">${num(me.points)}<small>نقطة</small></div>
+        <div class="coin">🪙</div>
+      </div>
+      <div class="task" style="margin-top:10px">النقاط بتتحوّل لك لما صاحب الإعلان يوافق على إثباتك.</div>
       <div class="acts"><button class="yes" id="howto-open">إزاي تكسب؟</button></div>
     </div>
     <h2>إحصائياتي</h2>

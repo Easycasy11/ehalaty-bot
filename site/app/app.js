@@ -1256,6 +1256,7 @@ async function refresh(token, quiet) {
     writeCache(data);
     if (data.badges) state.badges = data.badges;
     render();
+    logOpen();
     if (state.suggest === null) loadSuggest();
     return true;
   } catch (err) {

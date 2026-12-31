@@ -847,7 +847,7 @@ function achievementCanvas() {
   g.fillText(word("إحالاتي"), x, 132);
   g.fillStyle = "#6b7a99";
   g.font = cardFont(28, 500);
-  g.fillText(word("إحالاتي — المهام والنقاط"), x, 182);
+  g.fillText(word("المهام والنقاط"), x, 182);
 
   // the level, opposite the brand
   const level = me.level || "bronze";

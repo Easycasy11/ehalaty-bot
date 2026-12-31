@@ -58,14 +58,17 @@ def main():
         if not user_id or amount <= 0 or already:
             continue
         try:
-            store.add_points(user_id, amount, reason, "grant")
+            out = store.add_points(user_id, amount, reason, "grant")
         except Exception as exc:  # noqa: BLE001 - reported, never silent
             print("FAILED to pay #%s: %s" % (row.get("member_code"), exc))
             failed += 1
             continue
         paid += 1
         points += amount
-        print("paid %s to #%s" % (amount, row.get("member_code")))
+        balance = None
+        if isinstance(out, dict):
+            balance = out.get("points")
+        print("paid %s to #%s · balance now %s" % (amount, row.get("member_code"), balance))
 
     at = bot.local_now().strftime("%d/%m %H:%M")
     try:

@@ -781,7 +781,7 @@ function statsSection() {
       <div class="row"><span class="nm">ترتيبك في النشطين</span><span class="val">${num(me.rank_actives)}</span></div>
     </div>
     <div class="card">
-      <div class="acts"><button class="yes" id="card-make">🎴 كارت إنجازي</button></div>
+      <div class="acts"><button class="yes" id="card-make">🎴 <span>كارت إنجازي</span></button></div>
       <div class="note">صورة فيها ملخص إنجازك من أرقامك الحقيقية، جاهزة للمشاركة.</div>
       <div id="card-here"></div>
     </div>`;

@@ -42,11 +42,13 @@ declare
 begin
   if v_user is null then return jsonb_build_object('ok', false, 'error', 'session'); end if;
 
-  select count(*) filter (where status = 'confirmed')::int,
-         count(*) filter (where status = 'confirmed' and reviewed_at >= v_week)::int,
-         coalesce(sum(reward_points) filter (where status = 'confirmed'), 0)::int
+  select count(*) filter (where c.status = 'confirmed')::int,
+         count(*) filter (where c.status = 'confirmed' and c.reviewed_at >= v_week)::int,
+         coalesce(sum(l.reward_points) filter (where c.status = 'confirmed'), 0)::int
     into v_tasks, v_tasks_week, v_points
-    from public.claims where claimant_id = v_user;
+    from public.claims c
+    join public.listings l on l.id = c.listing_id
+   where c.claimant_id = v_user;
 
   select count(*) filter (where r.rewarded_at is not null)::int,
          count(*) filter (where r.rewarded_at is null)::int

@@ -252,6 +252,9 @@ let state = {
   lang: "ar",         // the bot's three: ar (as written) | en | ru
   me: null,            // «إحصائياتي»: level, tasks, referrals, ranks
   meError: "",
+  boosts: null,        // the live pin/feature on each of my ads, and the prices
+  boostPrices: null,
+  boostBusy: false,
   ticket: false,       // the «عندي مشكلة» form is open
   ticketKind: "other",
   ticketError: "",
@@ -287,6 +290,12 @@ function showError(message, hint, retry, code) {
     + `${retry ? '<div class="retry"><button class="open" id="again">جرّب تاني</button></div>' : ""}</div>`;
   const again = $("again");
   if (again) again.addEventListener("click", () => location.reload());
+}
+
+// A few strings live outside the DOM (a confirm box), so the DOM translator never
+// reaches them. This picks the same three languages by hand.
+function L(ar, en, ru) {
+  return state.lang === "en" ? en : state.lang === "ru" ? ru : ar;
 }
 
 function head(me) {
@@ -343,6 +352,7 @@ function adCard(a) {
     <article class="card ad">
       <div class="t">
         <span>${esc(a.title)}</span>
+        ${a.pinned ? '<span class="tag pin">📌 مثبت</span>' : a.featured ? '<span class="tag feat">⭐ مميز</span>' : ""}
         ${a.mine ? '<span class="tag">إعلانك</span>' : ""}
       </div>
       <div class="task">${esc(a.task || "")}</div>
@@ -404,10 +414,70 @@ function mineSection() {
       </div>
       <div class="slots">${num(l.reward)} نقطة · ${num(l.slots_taken)}/${num(l.slots_total)} · محجوز ${num(l.held)}</div>
       ${statLine(l.id)}
+      ${boostLine(l)}
       ${(l.pending || []).length
         ? `<div class="pendhead">مستني موافقتك (${num(l.pending.length)})</div>${l.pending.map((c) => claimRow(l, c)).join("")}`
         : `<div class="note" style="margin:8px 0 0">مفيش مطالبات مستنية.</div>`}
     </article>`).join("");
+}
+
+// ---- تثبيت في TOP وإعلان مميز: النقاط بتشتري مكان أعلى ----------------
+function boostLine(l) {
+  const prices = state.boostPrices || {};
+  const live = (state.boosts || {})[l.id];
+  const pin = prices.pin || { points: 6000, days: 7 };
+  const feat = prices.feature || { points: 2500, days: 7 };
+  const until = (d) => (d ? new Date(d).toLocaleDateString(state.lang === "ar" ? "ar-EG" : state.lang) : "");
+  if (l.status !== "active") return "";
+  const rows = [];
+  if (live && live.kind === "pin") {
+    rows.push(`<div class="boost on">📌 <span>مثبت لحد</span> ${esc(until(live.until))}</div>`);
+  } else if (live && live.kind === "feature") {
+    rows.push(`<div class="boost on">⭐ <span>مميز لحد</span> ${esc(until(live.until))}</div>`);
+  }
+  if (!live) {
+    rows.push(`<div class="boost">
+      <button class="pinbtn" data-boost="${esc(l.id)}" data-kind="pin">📌 <span>تثبيت في TOP</span> · ${num(pin.points)}</button>
+      <button class="featbtn" data-boost="${esc(l.id)}" data-kind="feature">⭐ <span>إعلان مميز</span> · ${num(feat.points)}</button>
+    </div>`);
+  }
+  return rows.join("");
+}
+
+async function loadBoosts() {
+  try {
+    const out = await rpc("bot_webapp_ad_boosts", { p_token: state.token });
+    if (!out || !out.ok) return;
+    state.boosts = out.boosts || {};
+    state.boostPrices = out.prices || null;
+    if (state.tab === "ads" && state.seg === "mine") render();
+  } catch (e) { /* the buttons simply do not appear */ }
+}
+
+async function buyBoost(id, kind) {
+  if (state.boostBusy) return;
+  const prices = state.boostPrices || {};
+  const price = Number((prices[kind] || {}).points || (kind === "pin" ? 6000 : 2500));
+  const label = kind === "pin" ? L("تثبيت في TOP", "pin in TOP", "закрепление в TOP")
+                               : L("إعلان مميز", "featured ad", "выделение объявления");
+  if (!window.confirm(`${label} · ${num(price)} ${L("نقطة", "points", "баллов")}?`)) return;
+  state.boostBusy = true;
+  try {
+    const out = await rpc("bot_webapp_ad_boost", { p_token: state.token, p_listing: id, p_kind: kind });
+    if (!out || !out.ok) {
+      if (out && out.error === "points") return toast(L("مش كفاية رصيد.", "Not enough points.", "Недостаточно баллов."));
+      if (out && out.error === "already") return toast(L("الإعلان ده عليه تثبيت شغال.", "This ad is already boosted.", "Объявление уже продвигается."));
+      return toast(L("مش قادر أشتري دلوقتي.", "I cannot buy it right now.", "Не могу купить сейчас."));
+    }
+    if (state.data && state.data.me) state.data.me.points = out.balance;
+    toast(L("تم ✅", "Done ✅", "Готово ✅"));
+    loadMine();
+    loadBoosts();
+  } catch (e) {
+    toast(L("مش قادر أشتري دلوقتي.", "I cannot buy it right now.", "Не могу купить сейчас."));
+  } finally {
+    state.boostBusy = false;
+  }
 }
 
 // ---- the publish form ------------------------------------------------------
@@ -744,8 +814,15 @@ function topTab(data) {
     </div>`;
   if (state.topseg === "active") return seg + activeBoard();
   const rows = data.top || [];
+  const pinned = (data.ads || []).filter((a) => a.pinned);
+  const strip = pinned.length
+    ? `<div class="strip"><div class="striphead">📌 إعلانات مثبتة</div>${pinned.map((a) => `
+        <a class="stripcard" href="${esc(refHref(a.ref))}" target="_blank" rel="noopener">
+          <b dir="auto">${esc(a.title)}</b><small>${num(a.reward)} · ${esc(a.owner || "")}</small>
+        </a>`).join("")}</div>`
+    : "";
   if (!rows.length) return seg + `<div class="empty"><span class="ic">🏆</span>الترتيب فاضي لسه.</div>`;
-  return seg + `<h2>أعلى الأعضاء</h2><div class="card">${rows.map((r) => `
+  return seg + strip + `<h2>أعلى الأعضاء</h2><div class="card">${rows.map((r) => `
     <div class="row ${r.mine ? "me" : ""} ${r.place === 1 ? "top1" : ""}">
       <span class="place">${r.place}</span>
       <span class="nm" dir="auto">${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")}</small></span>
@@ -810,6 +887,7 @@ function render() {
     if (state.me === null) loadMe();
   }
   if (state.tab === "ads" && state.seg === "mine" && state.stats === null) loadStats();
+  if (state.tab === "ads" && state.seg === "mine" && state.boosts === null) loadBoosts();
   translateDom(document.body);
   window.scrollTo({ top: 0 });
 }
@@ -854,6 +932,9 @@ function wire() {
 
   for (const b of document.querySelectorAll("button[data-claim]")) {
     b.addEventListener("click", () => decide(b.dataset.claim, b.dataset.act === "yes"));
+  }
+  for (const b of document.querySelectorAll("button[data-boost]")) {
+    b.addEventListener("click", () => buyBoost(b.dataset.boost, b.dataset.kind));
   }
 
   const fq = $("fq");

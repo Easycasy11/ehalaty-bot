@@ -222,6 +222,15 @@ EN = {
     "إثبات": "Proof",
     "التطبيق": "App",
     "حاجة تانية": "Something else",
+
+    # ---- the points sink: pin and feature
+    "تثبيت في TOP": "Pin in TOP",
+    "إعلان مميز": "Featured ad",
+    "مثبت": "Pinned",
+    "مميز": "Featured",
+    "مثبت لحد": "Pinned until",
+    "مميز لحد": "Featured until",
+    "إعلانات مثبتة": "Pinned ads",
 }
 
 RU = {
@@ -438,6 +447,15 @@ RU = {
     "إثبات": "Доказательство",
     "التطبيق": "Приложение",
     "حاجة تانية": "Что-то другое",
+
+    # ---- the points sink: pin and feature
+    "تثبيت في TOP": "Закрепить в TOP",
+    "إعلان مميز": "Выделенное объявление",
+    "مثبت": "Закреплено",
+    "مميز": "Выделено",
+    "مثبت لحد": "Закреплено до",
+    "مميز لحد": "Выделено до",
+    "إعلانات مثبتة": "Закреплённые объявления",
 }
 
 # Text the app builds around a number or a name. Each entry is a regular

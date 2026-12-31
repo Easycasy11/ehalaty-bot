@@ -473,6 +473,9 @@ async function buyBoost(id, kind) {
     toast(L("تم ✅", "Done ✅", "Готово ✅"));
     loadMine();
     loadBoosts();
+    // The pin changes where the ad sorts, and that ordering lives in the page's
+    // own data: pull it again so the badge and the TOP strip are right away.
+    if (state.token) refresh(state.token, true);
   } catch (e) {
     toast(L("مش قادر أشتري دلوقتي.", "I cannot buy it right now.", "Не могу купить сейчас."));
   } finally {

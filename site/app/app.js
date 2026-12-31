@@ -958,6 +958,15 @@ async function submitTicket() {
   render();
 }
 
+// One light row per open: who, when, which language. It goes out after the screen
+// is already drawn and nothing waits for it, so a slow network never delays a page.
+let openLogged = false;
+function logOpen() {
+  if (openLogged || !state.token) return;
+  openLogged = true;
+  rpc("bot_webapp_open_log", { p_token: state.token, p_lang: state.lang }).catch(() => {});
+}
+
 async function loadMe() {
   if (!state.token || state.me !== null) return;
   try {
@@ -1238,6 +1247,7 @@ async function boot() {
     if (data.badges) state.badges = data.badges;
     writeCache(data);
     render();
+    logOpen();
     loadMe();
   } catch (err) {
     if (state.data) return toast("مش قادر أحدّث الأرقام دلوقتي — دي آخر نسخة.");

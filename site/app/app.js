@@ -423,25 +423,28 @@ function mineSection() {
 
 // ---- تثبيت في TOP وإعلان مميز: النقاط بتشتري مكان أعلى ----------------
 function boostLine(l) {
-  const prices = state.boostPrices || {};
-  const live = (state.boosts || {})[l.id];
-  const pin = prices.pin || { points: 6000, days: 7 };
-  const feat = prices.feature || { points: 2500, days: 7 };
-  // Latin digits even in Arabic: the rest of the app counts in Latin digits, and a
-  // date in Arabic-Indic digits next to them reads like a different number.
-  const until = (d) => (d ? new Date(d).toLocaleDateString(state.lang === "ar" ? "ar-EG-u-nu-latn" : state.lang) : "");
   if (l.status !== "active") return "";
+  const prices = state.boostPrices || { pin: {}, feature: {} };
+  const live = (state.boosts || {})[l.id] || {};
+  const label = { pin: "تثبيت في TOP", feature: "إعلان مميز" };
+  const span = { "1": "يوم", "7": "أسبوع" };
+  const until = (d) => (d ? new Date(d).toLocaleDateString(state.lang === "ar" ? "ar-EG-u-nu-latn" : state.lang) : "");
   const rows = [];
-  if (live && live.kind === "pin") {
-    rows.push(`<div class="boost on">📌 <span>مثبت لحد</span> ${esc(until(live.until))}</div>`);
-  } else if (live && live.kind === "feature") {
-    rows.push(`<div class="boost on">⭐ <span>مميز لحد</span> ${esc(until(live.until))}</div>`);
-  }
-  if (!live) {
-    rows.push(`<div class="boost">
-      <button class="pinbtn" data-boost="${esc(l.id)}" data-kind="pin">📌 <span>تثبيت في TOP</span> · ${num(pin.points)}</button>
-      <button class="featbtn" data-boost="${esc(l.id)}" data-kind="feature">⭐ <span>إعلان مميز</span> · ${num(feat.points)}</button>
-    </div>`);
+  // A pin and a feature are two different things, so each has its own row: a
+  // live one shows until when, the other still offers its two durations.
+  for (const kind of ["pin", "feature"]) {
+    const on = live[kind];
+    if (on) {
+      rows.push(`<div class="boost on">${kind === "pin" ? "📌" : "⭐"}
+        <span>${kind === "pin" ? "مثبت لحد" : "مميز لحد"}</span> ${esc(until(on.until))}</div>`);
+      continue;
+    }
+    const p = prices[kind] || {};
+    const btns = ["1", "7"].filter((d) => p[d]).map((d) => `
+      <button class="b-${kind}" data-boost="${esc(l.id)}" data-kind="${kind}" data-days="${d}">
+        ${kind === "pin" ? "📌" : "⭐"} ${esc(label[kind])} · ${esc(span[d])} · ${num(p[d])}
+      </button>`).join("");
+    if (btns) rows.push(`<div class="boost">${btns}</div>`);
   }
   return rows.join("");
 }
@@ -456,16 +459,18 @@ async function loadBoosts() {
   } catch (e) { /* the buttons simply do not appear */ }
 }
 
-async function buyBoost(id, kind) {
+async function buyBoost(id, kind, days) {
   if (state.boostBusy) return;
   const prices = state.boostPrices || {};
-  const price = Number((prices[kind] || {}).points || (kind === "pin" ? 6000 : 2500));
+  const price = Number((prices[kind] || {})[String(days)] || 0);
+  if (!price) return toast(L("السعر مش متاح دلوقتي.", "That price is not available right now.", "Цена сейчас недоступна."));
   const label = kind === "pin" ? L("تثبيت في TOP", "pin in TOP", "закрепление в TOP")
                                : L("إعلان مميز", "featured ad", "выделение объявления");
-  if (!window.confirm(`${label} · ${num(price)} ${L("نقطة", "points", "баллов")}?`)) return;
+  const span = Number(days) === 1 ? L("يوم", "a day", "день") : L("أسبوع", "a week", "неделю");
+  if (!window.confirm(`${label} · ${span} · ${num(price)} ${L("نقطة", "points", "баллов")}?`)) return;
   state.boostBusy = true;
   try {
-    const out = await rpc("bot_webapp_ad_boost", { p_token: state.token, p_listing: id, p_kind: kind });
+    const out = await rpc("bot_webapp_ad_boost", { p_token: state.token, p_listing: id, p_kind: kind, p_days: Number(days) });
     if (!out || !out.ok) {
       if (out && out.error === "points") return toast(L("مش كفاية رصيد.", "Not enough points.", "Недостаточно баллов."));
       if (out && out.error === "already") return toast(L("الإعلان ده عليه تثبيت شغال.", "This ad is already boosted.", "Объявление уже продвигается."));
@@ -939,7 +944,7 @@ function wire() {
     b.addEventListener("click", () => decide(b.dataset.claim, b.dataset.act === "yes"));
   }
   for (const b of document.querySelectorAll("button[data-boost]")) {
-    b.addEventListener("click", () => buyBoost(b.dataset.boost, b.dataset.kind));
+    b.addEventListener("click", () => buyBoost(b.dataset.boost, b.dataset.kind, b.dataset.days));
   }
 
   const fq = $("fq");

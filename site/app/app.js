@@ -324,7 +324,8 @@ function L(ar, en, ru) {
 
 function head(me) {
   if (!me) return;
-  $("name").textContent = me.name || "عضو";
+  const own = (state.me && state.me.level) || "bronze";
+  $("name").innerHTML = crown(own) + esc(me.name || "عضو");
   $("name").title = me.name || "";
   $("code").textContent = me.member_code ? `عضو ${me.member_code}` : "";
   $("avatar").textContent = (me.name || "إ").trim().charAt(0);
@@ -733,6 +734,13 @@ function ledgerSection() {
 const LEVEL_WORD = { bronze: "برونزي", silver: "فضي", gold: "ذهبي" };
 const LEVEL_ICON = { bronze: "🥉", silver: "🥈", gold: "🥇" };
 
+// «فضي» and «ذهبي» wear a crown next to their name on TOP. Bronze gets nothing:
+// the crown is what the level buys, so it has to mean something.
+function crown(level) {
+  if (level !== "silver" && level !== "gold") return "";
+  return `<span class="crown" title="${esc(LEVEL_WORD[level] || "")}">👑</span> `;
+}
+
 function statsSection() {
   const me = state.me;
   if (me === null) return `<div class="sk"><i></i><i></i><i></i></div>`;
@@ -1084,7 +1092,7 @@ function topTab(data) {
   return seg + strip + `<h2>أعلى الأعضاء</h2><div class="card">${rows.map((r) => `
     <div class="row ${r.mine ? "me" : ""} ${r.place === 1 ? "top1" : ""}">
       <span class="place">${r.place}</span>
-      <span class="nm" dir="auto">${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")}</small></span>
+      <span class="nm" dir="auto">${crown(r.level)}${esc(r.name || "عضو")} <small>#${esc(r.member_code || "")}</small></span>
       <span class="val">${num(r.points)}</span>
     </div>`).join("")}</div>`;
 }
@@ -1315,7 +1323,7 @@ async function loadMe() {
   if (!state.token || state.me !== null) return;
   try {
     const out = await rpc("bot_webapp_me", { p_token: state.token });
-    if (out && out.ok) { state.me = out; state.meError = ""; }
+    if (out && out.ok) { state.me = out; state.meError = ""; head(state.data && state.data.me); }
     else { state.me = {}; state.meError = "مش قادر أجيب أرقامك دلوقتي."; }
   } catch (err) {
     state.me = {};

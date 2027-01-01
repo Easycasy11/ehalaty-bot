@@ -220,7 +220,9 @@ async function rpc(fn, body, attempt) {
       return rpc(fn, body, tries + 1);
     }
     const slow = ctl && ctl.signal && ctl.signal.aborted;
-    throw new Error(slow ? "النت ضعيف — جرّب تاني." : String((err && err.message) || err));
+    // A browser network error ("Failed to fetch", "Load failed", "offline") says
+    // nothing to a member: give them a line they can read and a way to retry.
+    throw new Error(slow ? "النت ضعيف — جرّب تاني." : "مفيش نت — جرّب تاني.");
   }
   if (timer) clearTimeout(timer);
   const text = await res.text();
@@ -427,7 +429,8 @@ function statLine(id) {
 
 function mineSection() {
   if (state.mineError) {
-    return `<div class="error" style="padding:18px"><span class="ic">⚠️</span>${esc(state.mineError)}</div>`;
+    return `<div class="error" style="padding:18px"><span class="ic">⚠️</span>${esc(state.mineError)}
+      <div style="margin-top:12px"><button class="yes sm" id="mine-retry">${esc(L("جرّب تاني", "Try again", "Повторить"))}</button></div></div>`;
   }
   if (!state.mine) return `<div class="sk"><i></i><i></i><i></i></div>`;
   const ads = state.mine.ads || [];
@@ -1244,6 +1247,13 @@ function wire() {
   if (boostNo) boostNo.addEventListener("click", cancelBoost);
   const howtoBack = $("howto-back");
   if (howtoBack) howtoBack.addEventListener("click", () => { state.howto = false; state.tab = "me"; render(); });
+  const mineRetry = $("mine-retry");
+  if (mineRetry) mineRetry.addEventListener("click", () => {
+    state.mineError = "";
+    render();
+    loadMine();
+    loadBoosts();
+  });
   const staleRetry = $("stale-retry");
   if (staleRetry) staleRetry.addEventListener("click", () => {
     if (!state.token) return location.reload();

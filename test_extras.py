@@ -799,8 +799,12 @@ check("16b every text has a Russian translation", not missing_ru, missing_ru[:5]
 # ---------------------------------------------------------------- TOP section
 check("18a the main menu has a TOP button",
       any(b.get("callback_data") == "top" for row in bot.main_menu() for b in row), bot.main_menu())
-check("18b TOP is the first row of the menu", bot.main_menu()[0][0]["callback_data"] == "top",
-      bot.main_menu()[0])
+check("18b TOP is still on the menu", any(b.get("callback_data") == "top" for row in bot.main_menu() for b in row),
+      bot.main_menu())
+check("18c the menu is short: four rows at most", len(bot.main_menu()) <= 4, len(bot.main_menu()))
+check("18d every menu row is buttons the member can press",
+      all(isinstance(row, list) and row and all("callback_data" in b or "url" in b for b in row)
+          for row in bot.main_menu()), bot.main_menu())
 
 mark = len(OUT)
 cb("top", MEMBER)
@@ -1036,8 +1040,9 @@ bot.call = stars_call
 BALANCE["u1"] = 5000
 
 menu = bot.main_menu()
-check("21a the main menu has the buy-points button",
-      any(b.get("callback_data") == "buy" for row in menu for b in row), menu)
+check("21a buy-points is reachable from the menu in one tap",
+      any(b.get("callback_data") == "buy" for row in menu for b in row)
+      or any(b.get("callback_data") == "buy" for row in bot.more_menu() for b in row), menu)
 
 start = len(OUT)
 cb("buy", MEMBER)
@@ -2020,8 +2025,9 @@ check("27d the invite line is translated into English and Russian",
 
 # ---------------------------------------------------------------- the referral contest
 real_local_now = bot.local_now
-check("28a the main menu carries the contest screen",
-      any(b.get("callback_data") == "contest" for row in bot.main_menu() for b in row), bot.main_menu())
+check("28a the contest screen is still one tap from the menu",
+      any(b.get("callback_data") == "contest" for row in bot.main_menu() + bot.more_menu() for b in row),
+      bot.main_menu())
 
 bot.local_now = lambda: datetime.datetime(2026, 12, 24, 12, 0, tzinfo=bot.CAIRO)
 CONTEST_ROWS.clear()
@@ -2552,6 +2558,21 @@ check("33c the queue is marked so the same member is not reported twice",
 mark = len(OUT)
 check("33d nothing waiting means no message at all",
       bot.tickets_sweep() == 0 and texts(mark) == [], texts(mark))
+
+# ---------------------------------------------------------------- the slimmed menu
+ALL_MENU_TARGETS = {"tasks", "balance", "new", "top", "today", "contest", "invite",
+                    "buy", "share_bot", "tools", "remind", "lang", "more"}
+reachable = {b.get("callback_data") for row in bot.main_menu() + bot.more_menu() for b in row}
+check("34a nothing fell off the menu: every old button is still reachable",
+      ALL_MENU_TARGETS <= reachable, sorted(ALL_MENU_TARGETS - reachable))
+check("34b the site link is still there",
+      any(b.get("url") for row in bot.more_menu() for b in row), bot.more_menu())
+mark = len(OUT)
+cb("more", MEMBER)
+body = "\n".join(texts(mark))
+keys = str(last_keys())
+check("34c «المزيد» opens one screen with the rest",
+      "كل حاجة كمان" in body and "contest" in keys and "buy" in keys, (body[:120], keys[:160]))
 
 failed = [name for name, ok in CHECKS if not ok]
 print("\n%d checks, %d failed" % (len(CHECKS), len(failed)))

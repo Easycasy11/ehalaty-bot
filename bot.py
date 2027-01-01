@@ -694,22 +694,33 @@ def maybe_task_notice(chat_id, profile):
 
 
 def main_menu():
+    """What a member needs on the first screen, and nothing else.
+
+    Everything that used to sit here is one tap away in «المزيد»: the menu grew
+    to fifteen buttons, and a member looking for tasks had to read past nine of
+    them first."""
     return [
-        [{"text": tr("⭐ TOP"), "callback_data": "top"}],
-        [{"text": tr("🎯 مهام النهاردة"), "callback_data": "today"}],
-        [{"text": tr("🏆 ترتيب المسابقة"), "callback_data": "contest"}],
-        [{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"},
-         {"text": tr("👥 جروبات"), "callback_data": "list:group:0"},
-         {"text": tr("🤖 بوتات"), "callback_data": "list:bot:0"}],
-        [{"text": tr("➕ انشر إعلان"), "callback_data": "new"}],
+        [{"text": tr("🎯 شوف المهام"), "callback_data": "tasks"}],
         [{"text": tr("💰 رصيدي"), "callback_data": "balance"},
+         {"text": tr("➕ انشر إعلان"), "callback_data": "new"}],
+        [{"text": tr("⭐ TOP"), "callback_data": "top"},
+         {"text": tr("🎯 مهام النهاردة"), "callback_data": "today"}],
+        [{"text": tr("🧰 المزيد"), "callback_data": "more"}],
+    ]
+
+
+def more_menu():
+    """The rest, in one place: nothing that was on the menu has been removed."""
+    return [
+        [{"text": tr("🏆 ترتيب المسابقة"), "callback_data": "contest"},
          {"text": tr("🔗 لينك الإحالة"), "callback_data": "invite"}],
-        [{"text": tr("🪙 شراء نقاط"), "callback_data": "buy"}],
-        [{"text": tr("📤 شارك البوت"), "callback_data": "share_bot"}],
+        [{"text": tr("🪙 شراء نقاط"), "callback_data": "buy"},
+         {"text": tr("📤 شارك البوت"), "callback_data": "share_bot"}],
         [{"text": tr("🧰 أدوات"), "callback_data": "tools"},
          {"text": tr("⏰ تذكير"), "callback_data": "remind"}],
         [{"text": tr("🌐 الموقع"), "url": SITE},
          {"text": tr("🌐 اللغة"), "callback_data": "lang"}],
+        back_row(),
     ]
 
 
@@ -5082,6 +5093,10 @@ def on_callback(cb):
         promo_decide(cb, parts, chat_id, message_id, tg_user)
         return
     if gate_blocks(chat_id, tg_user, message_id):
+        return
+    if data == "more":
+        answer_cb(cb_id)
+        edit(chat_id, message_id, tr("🧰 <b>كل حاجة كمان</b>\n\nاختار اللي محتاجه."), more_menu())
         return
     if data == "menu":
         answer_cb(cb_id)

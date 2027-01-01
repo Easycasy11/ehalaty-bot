@@ -890,4 +890,8 @@ EN.update({
         '✅ <b>%s is live</b>\n\n<b>%s</b> points were taken from your balance.\nYour balance now: <b>%s</b> points.\nRunning until <b>%s</b>.',
     '📨 <b>تذكرة جديدة من التطبيق</b>\n\nالعضو: %s · المعرف %s\nالنوع: %s\nعدد التذاكر المفتوحة: <b>%s</b>\n\nآخر اللي كتبه:\n%s':
         '📨 <b>A new ticket from the app</b>\n\nMember: %s · ID %s\nKind: %s\nOpen tickets: <b>%s</b>\n\nWhat they wrote last:\n%s',
+    '🧰 المزيد':
+        '🧰 More',
+    '🧰 <b>كل حاجة كمان</b>\n\nاختار اللي محتاجه.':
+        '🧰 <b>Everything else</b>\n\nPick what you need.',
 })

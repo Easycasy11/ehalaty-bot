@@ -5085,8 +5085,11 @@ def on_callback(cb):
         send(chat_id, tr("🎯 <b>المهام</b>\n\nاختار نوع المهمة اللي تحب تعملها 👇"), tasks_menu())
         return
     if head == "gate":
-        answer_cb(cb_id)
+        # One answer, not two: the callback is answered once, after the check
+        # has run, so the member sees either «تمام ✅» and the menu, or the
+        # list of what is still missing.
         if gate_blocks(chat_id, tg_user, message_id, force=True):
+            answer_cb(cb_id)
             return
         answer_cb(cb_id, tr("تمام ✅"))
         show_menu(chat_id, tg_user, message_id)

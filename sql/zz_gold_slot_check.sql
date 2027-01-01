@@ -20,7 +20,7 @@ begin;
 insert into public.listings (owner_id, type, title, telegram_ref, required_action,
                              reward_points, status, held_points, slots_total, slots_taken)
 select '85dae4e8-d968-4948-9273-e3ceba6eb780', 'channel', 'zz test ' || g,
-       'https://t.me/zztest', 'zz', 0, 'completed', 0, 1, 1
+       'https://t.me/zztest', 'zz', 0, 'completed', 0, 1, 0
   from generate_series(1, 50) g;
 
 insert into public.claims (listing_id, claimant_id, status, reviewed_at, proof_text)

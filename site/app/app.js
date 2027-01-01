@@ -264,6 +264,9 @@ let state = {
   formError: "",
   busy: false,
   howto: false,
+  boostAsk: null,      // the boost waiting for an in-page yes
+  stale: false,        // the numbers on screen are the last ones we could read
+  staleAt: 0,
   ledger: null,        // the member's points history, loaded on first look
   ledgerError: "",
   actives: null,       // the weekly badge + board
@@ -465,6 +468,17 @@ function boostLine(l) {
       continue;
     }
     const p = prices[kind] || {};
+    const ask = state.boostAsk;
+    if (ask && ask.id === l.id && ask.kind === kind) {
+      // The confirmation lives in the page, not in a browser dialog: a dialog
+      // that is dismissed by the client leaves the member with nothing at all.
+      rows.push(`<div class="boost ask">
+        <span>${kind === "pin" ? "📌" : "⭐"} ${esc(label[kind])} · ${esc(span[String(ask.days)])} · ${num(ask.price)} — ${esc("متأكد؟")}</span>
+        <button class="yes" data-boost-yes="1">${esc("أيوه، اشتري")}</button>
+        <button class="no" data-boost-no="1">${esc("لأ، خلاص")}</button>
+      </div>`);
+      continue;
+    }
     const btns = ["1", "7"].filter((d) => p[d]).map((d) => `
       <button class="b-${kind}" data-boost="${esc(l.id)}" data-kind="${kind}" data-days="${d}">
         ${kind === "pin" ? "📌" : "⭐"} ${esc(label[kind])} · ${esc(span[d])} · ${num(p[d])}
@@ -489,11 +503,8 @@ async function buyBoost(id, kind, days) {
   const prices = state.boostPrices || {};
   const price = Number((prices[kind] || {})[String(days)] || 0);
   if (!price) return toast(L("السعر مش متاح دلوقتي.", "That price is not available right now.", "Цена сейчас недоступна."));
-  const label = kind === "pin" ? L("تثبيت في TOP", "pin in TOP", "закрепление в TOP")
-                               : L("إعلان مميز", "featured ad", "выделение объявления");
-  const span = Number(days) === 1 ? L("يوم", "a day", "день") : L("أسبوع", "a week", "неделю");
-  if (!window.confirm(`${label} · ${span} · ${num(price)} ${L("نقطة", "points", "баллов")}?`)) return;
   state.boostBusy = true;
+  state.boostAsk = null;
   try {
     const out = await rpc("bot_webapp_ad_boost", { p_token: state.token, p_listing: id, p_kind: kind, p_days: Number(days) });
     if (!out || !out.ok) {
@@ -512,7 +523,23 @@ async function buyBoost(id, kind, days) {
     toast(L("مش قادر أشتري دلوقتي.", "I cannot buy it right now.", "Не могу купить сейчас."));
   } finally {
     state.boostBusy = false;
+    render();
   }
+}
+
+// A boost click asks inside the page; the answer is a second, explicit tap.
+function askBoost(id, kind, days) {
+  const prices = state.boostPrices || {};
+  const price = Number((prices[kind] || {})[String(days)] || 0);
+  if (!price) return toast(L("السعر مش متاح دلوقتي.", "That price is not available right now.", "Цена сейчас недоступна."));
+  state.boostAsk = { id: id, kind: kind, days: Number(days), price: price };
+  render();
+}
+
+function cancelBoost() {
+  state.boostAsk = null;
+  render();
+  toast(L("اتلغى — مفيش أي خصم.", "Cancelled — nothing was charged.", "Отменено — ничего не списано."));
 }
 
 // ---- the publish form ------------------------------------------------------
@@ -666,6 +693,7 @@ function howtoScreen() {
       <div class="task">وعايز أكتر؟ اعزم أصحابك بلينك الإحالة: كل صاحب يكمّل أول مهمة = 1,000 نقطة ليك ويدخل في ترتيب المسابقة.</div>
       <div class="acts"><button class="yes" id="howto-go">روح للينك الإحالة</button></div>
     </div>
+    <div class="acts"><button class="no" id="howto-back">🔙 رجوع</button></div>
     <div class="note">النقاط بتتحول لفلوس أو مكافآت من البوت. التطبيق للعرض والمتابعة والنشر بس.</div>`;
 }
 
@@ -1141,7 +1169,11 @@ function render() {
   if (!data) return;
   head(data.me);
   const body = state.howto ? howtoScreen() : TABS[state.tab](data);
-  $("main").innerHTML = body;
+  const stale = state.stale
+    ? `<div class="stale"><span>⚠️ ${esc(L("مش قادر أحدّث الأرقام — دي آخر نسخة.", "Cannot refresh — these are the last numbers.", "Не могу обновить — это последние данные."))}</span>
+         <button class="yes sm" id="stale-retry">${esc(L("جرّب تاني", "Try again", "Повторить"))}</button></div>`
+    : "";
+  $("main").innerHTML = stale + body;
   $("tabs").hidden = false;
   for (const b of $("tabs").querySelectorAll("button")) {
     b.classList.toggle("on", b.dataset.tab === state.tab && !state.howto);
@@ -1201,8 +1233,24 @@ function wire() {
     b.addEventListener("click", () => decide(b.dataset.claim, b.dataset.act === "yes"));
   }
   for (const b of document.querySelectorAll("button[data-boost]")) {
-    b.addEventListener("click", () => buyBoost(b.dataset.boost, b.dataset.kind, b.dataset.days));
+    b.addEventListener("click", () => askBoost(b.dataset.boost, b.dataset.kind, b.dataset.days));
   }
+  const boostYes = document.querySelector("button[data-boost-yes]");
+  if (boostYes) boostYes.addEventListener("click", () => {
+    const ask = state.boostAsk;
+    if (ask) buyBoost(ask.id, ask.kind, ask.days);
+  });
+  const boostNo = document.querySelector("button[data-boost-no]");
+  if (boostNo) boostNo.addEventListener("click", cancelBoost);
+  const howtoBack = $("howto-back");
+  if (howtoBack) howtoBack.addEventListener("click", () => { state.howto = false; state.tab = "me"; render(); });
+  const staleRetry = $("stale-retry");
+  if (staleRetry) staleRetry.addEventListener("click", () => {
+    if (!state.token) return location.reload();
+    toast(L("بجرّب تاني…", "Trying again…", "Пробую снова…"));
+    refresh(state.token, false).then(() => { state.stale = false; render(); })
+      .catch(() => { state.stale = true; render(); toast(L("لسه مفيش نت.", "Still offline.", "Всё ещё нет сети.")); });
+  });
 
   const fq = $("fq");
   if (fq) {
@@ -1524,6 +1572,7 @@ async function refresh(token, quiet) {
     if (!data || !data.ok) throw new Error((data && data.error) || "session");
     state.token = token;
     state.data = data;
+    state.stale = false;
     writeCache(data);
     if (data.badges) state.badges = data.badges;
     render();
@@ -1531,6 +1580,11 @@ async function refresh(token, quiet) {
     if (state.suggest === null) loadSuggest();
     return true;
   } catch (err) {
+    // The numbers on screen are the last ones we could read: say so, and give
+    // the member a way to try again, instead of pretending they are current.
+    state.stale = true;
+    state.staleAt = Date.now();
+    render();
     if (!quiet) throw err;
     return false;
   }

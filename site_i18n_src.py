@@ -246,6 +246,12 @@ EN = {
     'مش قادر أجهّز الكارت دلوقتي. جرّب تاني.': 'I cannot make the card right now. Try again.',
     'شارك الكارت': 'Share the card',
     'نزّل الصورة': 'Download the picture',
+
+    # ---- the in-page boost confirmation and the way back
+    'متأكد؟': 'Sure?',
+    'أيوه، اشتري': 'Yes, buy it',
+    'لأ، خلاص': 'No, cancel',
+    '🔙 رجوع': '🔙 Back',
 }
 
 RU = {
@@ -486,6 +492,12 @@ RU = {
     'مش قادر أجهّز الكارت دلوقتي. جرّب تاني.': 'Не могу сделать карточку сейчас. Попробуй ещё раз.',
     'شارك الكارت': 'Отправить карточку',
     'نزّل الصورة': 'Скачать картинку',
+
+    # ---- the in-page boost confirmation and the way back
+    'متأكد؟': 'Уверен?',
+    'أيوه، اشتري': 'Да, купить',
+    'لأ، خلاص': 'Нет, отмена',
+    '🔙 رجوع': '🔙 Назад',
 }
 
 # Text the app builds around a number or a name. Each entry is a regular

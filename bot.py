@@ -700,7 +700,9 @@ def main_menu():
     to fifteen buttons, and a member looking for tasks had to read past nine of
     them first."""
     return [
-        [{"text": tr("🎯 شوف المهام"), "callback_data": "tasks"}],
+        [{"text": tr("📣 قنوات"), "callback_data": "list:channel:0"},
+         {"text": tr("👥 جروبات"), "callback_data": "list:group:0"},
+         {"text": tr("🤖 بوتات"), "callback_data": "list:bot:0"}],
         [{"text": tr("💰 رصيدي"), "callback_data": "balance"},
          {"text": tr("➕ انشر إعلان"), "callback_data": "new"}],
         [{"text": tr("⭐ TOP"), "callback_data": "top"},

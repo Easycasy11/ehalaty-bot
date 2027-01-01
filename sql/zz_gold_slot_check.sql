@@ -10,21 +10,23 @@
 
 begin;
 
--- An existing test account (member 1429, sampleuser0001): profiles.id is a
--- foreign key to auth.users, so a brand-new profile cannot be made from psql.
--- Nothing of this account changes: the whole transaction is rolled back.
+-- Two existing test accounts: profiles.id is a foreign key to auth.users, so a
+-- brand-new profile cannot be made from psql. The ads belong to one test
+-- account (1386) and the accepted tasks to the other (1429), because a member
+-- cannot claim his own ad. Nothing of either account changes: the whole
+-- transaction is rolled back.
 
 
 insert into public.listings (owner_id, type, title, telegram_ref, required_action,
                              reward_points, status, held_points, slots_total, slots_taken)
-select '6b9b0896-dd35-4349-864c-c65c044363ed', 'channel', 'zz test ' || g,
+select '85dae4e8-d968-4948-9273-e3ceba6eb780', 'channel', 'zz test ' || g,
        'https://t.me/zztest', 'zz', 0, 'completed', 0, 1, 1
   from generate_series(1, 50) g;
 
 insert into public.claims (listing_id, claimant_id, status, reviewed_at, proof_text)
 select l.id, '6b9b0896-dd35-4349-864c-c65c044363ed', 'confirmed', now(), 'zz'
   from public.listings l
- where l.owner_id = '6b9b0896-dd35-4349-864c-c65c044363ed'
+ where l.owner_id = '85dae4e8-d968-4948-9273-e3ceba6eb780'
    and l.title like 'zz test %';
 
 do $do$

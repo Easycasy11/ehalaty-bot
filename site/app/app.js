@@ -697,7 +697,7 @@ function howtoScreen() {
       <div class="acts"><button class="yes" id="howto-go">روح للينك الإحالة</button></div>
     </div>
     <div class="acts"><button class="no" id="howto-back">🔙 رجوع</button></div>
-    <div class="note">النقاط بتتحول لفلوس أو مكافآت من البوت. التطبيق للعرض والمتابعة والنشر بس.</div>`;
+    <div class="note">النقاط بتتشترى وتتصرف على الإعلانات والترقيات. التطبيق للعرض والمتابعة والنشر بس.</div>`;
 }
 
 function dailySection() {

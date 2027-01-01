@@ -57,7 +57,7 @@ EN = {
     "⏸️ <b>طلبك اتقفل</b>\n\nإعلان «%s» فضل موقوف %s يوم، فطلبك اتقفل. مفيش أي نقاط اتحركت. لو الإعلان رجع شغال، تقدر تقدم تاني.":
         "⏸️ <b>Your claim is closed</b>\n\nThe ad «%s» stayed paused for %s days, so your claim was closed. No points moved. If the ad runs again, you can claim again.",
     "\n   ⏸️ الإعلان موقوف دلوقتي — الاستلام مش هيتم لحد ما صاحبه يرجّعه.":
-        "\n   ⏸️ The ad is paused right now — the payout waits until its owner runs it again.",
+        "\n   ⏸️ The ad is paused right now — the reward waits until its owner runs it again.",
     "\n   ⏸️ الإعلان موقوف — شغّله الأول عشان تقدر توافق.":
         "\n   ⏸️ The ad is paused — run it first so you can approve.",
     "محتاج %s نقطة عشان ترجّع الإعلان (%s مكان × %s نقطة). رصيدك %s.":
@@ -115,9 +115,9 @@ EN = {
         "No limit on the number of invites, and each account counts once.",
     "🔗 <b>لينك الإحالة بتاعك</b>\n\n<code>%s</code>\n\nأي حد يفتح اللينك ده ويسجّل في البوت ويعمل أول مهمة، تاخد <b>%s نقطة</b>.\n%s":
         "🔗 <b>Your referral link</b>\n\n<code>%s</code>\n\nAnyone who opens this link and signs up in the bot earns you <b>%s points</b>.\n%s",
-    "✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتتحول لك.":
+    "✅ <b>وصلنا إثباتك</b>\n\nهيتم مراجعته خلال ٢٤ ساعة، وهنبلغك بالنتيجة. ولو صاحب الإعلان مامراجعش خلال ٢٤ ساعة، الطلب بيتوافق تلقائيًا والنقاط بتنزل في رصيدك.":
         "✅ <b>We got your proof</b>\n\nIt will be reviewed within 24 hours and we will tell you the result. If the owner does not review it within 24 hours, it is approved automatically and the points move to you.",
-    "📥 <b>إثبات جديد على «%s»</b>\n\nمن: <b>%s</b>\nالإثبات: %s\n\nالمكافأة: %s نقطة (محجوزة بالفعل).\nلو الإثبات صح، وافق والنقاط هتتحول له على طول.":
+    "📥 <b>إثبات جديد على «%s»</b>\n\nمن: <b>%s</b>\nالإثبات: %s\n\nالمكافأة: %s نقطة (محجوزة بالفعل).\nلو الإثبات صح، وافق والنقاط هتنزل في رصيده على طول.":
         "📥 <b>New proof on «%s»</b>\n\nFrom: <b>%s</b>\nProof: %s\n\nReward: %s points (already held).\nIf the proof is good, approve and the points move to them right away.",
     "⚙️ <b>%s</b>\n\nالنوع: %s\nالحالة: %s\nالمكافأة: %s نقطة (مش قابلة للتعديل)\nالمحجوز على الإعلان: %s نقطة\nاللينك: %s\n\nالمطلوب: %s":
         "⚙️ <b>%s</b>\n\nType: %s\nStatus: %s\nReward: %s points (not editable)\nHeld on this listing: %s points\nLink: %s\n\nRequired: %s",
@@ -760,13 +760,13 @@ EN = {
     "⚙️ إدارة المسابقة":
         "⚙️ Contest admin",
     "⚠️ <b>تأكيد صرف الجوايز</b>":
-        "⚠️ <b>Confirm the prize payout</b>",
+        "⚠️ <b>Confirm giving out the prizes</b>",
     "✅ أيوه، اصرف":
-        "✅ Yes, pay",
+        "✅ Yes, give them out",
     "✅ الجوايز اتصرفت في %s.":
-        "✅ The prizes were paid on %s.",
+        "✅ The prizes were given out on %s.",
     "🎁 صرف الجوايز":
-        "🎁 Pay the prizes",
+        "🎁 Give out the prizes",
     "🎉 مبروك! انت من أعلى 3 في مسابقة الإحالات.":
         "🎉 Congratulations! You are in the top 3 of the referral contest.",
     "🏁 المسابقة خلصت %s":
@@ -834,7 +834,7 @@ EN.update({
     "🌐 التطبيق": "🌐 App",
     '✅ <b>اتحققنا من المهمة واتقبلت على طول</b>\n\nلقيتك فعلاً في المكان المطلوب على تيليجرام، فالمكافأة اتحولت لرصيدك.':
         '✅ <b>We checked the task and accepted it right away</b>\n\nWe found you in the place the ad asks for on Telegram, so the reward went straight to your balance.',
-    '✅ <b>وصلنا إثباتك واتحققنا منه</b>\n\nلقيتك فعلاً في المكان المطلوب على تيليجرام. صاحب الإعلان عنده ٢٤ ساعة يراجع، ولو مامراجعش بيتوافق تلقائيًا والنقاط بتتحول لك.':
+    '✅ <b>وصلنا إثباتك واتحققنا منه</b>\n\nلقيتك فعلاً في المكان المطلوب على تيليجرام. صاحب الإعلان عنده ٢٤ ساعة يراجع، ولو مامراجعش بيتوافق تلقائيًا والنقاط بتنزل في رصيدك.':
         "✅ <b>We got your proof and checked it</b>\n\nWe found you in the place the ad asks for on Telegram. The ad's owner has 24 hours to review it, and if they do not, it is approved automatically and the points go to you.",
     '📥 <b>وصلنا إثباتك</b>\n\nالفحص التلقائي مالقاش حسابك جوه المكان المطلوب، فطلبك اتحول لمراجعة المسؤول بدل الموافقة التلقائية.':
         '📥 <b>We got your proof</b>\n\nThe automatic check did not find your account inside the place the ad asks for, so your request went to the administrator for review instead of automatic approval.',

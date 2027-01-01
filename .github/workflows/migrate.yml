@@ -37,6 +37,7 @@ on:
       - "sql/bot_ad_boost_v2.sql"
       - "sql/bot_webapp_ticket_skip_test.sql"
       - "sql/bot_level_perks.sql"
+      - "sql/zz_gold_slot_check.sql"
       - ".github/workflows/migrate.yml"
   workflow_dispatch:
 
@@ -92,3 +93,4 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_ad_boost_v2.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_webapp_ticket_skip_test.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/bot_level_perks.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/zz_gold_slot_check.sql

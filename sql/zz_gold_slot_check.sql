@@ -10,20 +10,21 @@
 
 begin;
 
-insert into public.profiles (id, display_name, is_test, points, invite_code, language)
-values ('00000000-0000-4000-8000-00000000beef', 'zz test gold verify (rolled back)', true,
-        5000000, 'ZZGOLDTEST', 'ar');
+-- An existing test account (member 1429, sampleuser0001): profiles.id is a
+-- foreign key to auth.users, so a brand-new profile cannot be made from psql.
+-- Nothing of this account changes: the whole transaction is rolled back.
+
 
 insert into public.listings (owner_id, type, title, telegram_ref, required_action,
                              reward_points, status, held_points, slots_total, slots_taken)
-select '00000000-0000-4000-8000-00000000beef', 'channel', 'zz test ' || g,
+select '6b9b0896-dd35-4349-864c-c65c044363ed', 'channel', 'zz test ' || g,
        'https://t.me/zztest', 'zz', 0, 'completed', 0, 1, 1
   from generate_series(1, 50) g;
 
 insert into public.claims (listing_id, claimant_id, status, reviewed_at, proof_text)
-select l.id, '00000000-0000-4000-8000-00000000beef', 'confirmed', now(), 'zz'
+select l.id, '6b9b0896-dd35-4349-864c-c65c044363ed', 'confirmed', now(), 'zz'
   from public.listings l
- where l.owner_id = '00000000-0000-4000-8000-00000000beef'
+ where l.owner_id = '6b9b0896-dd35-4349-864c-c65c044363ed'
    and l.title like 'zz test %';
 
 do $do$
@@ -33,9 +34,9 @@ declare
   v_row    public.listings;
   v_paid   integer;
 begin
-  v_tasks := public.bot_member_tasks('00000000-0000-4000-8000-00000000beef');
-  v_level := public.bot_member_level_of('00000000-0000-4000-8000-00000000beef');
-  v_row := public.bot_create_listing('00000000-0000-4000-8000-00000000beef', 'channel',
+  v_tasks := public.bot_member_tasks('6b9b0896-dd35-4349-864c-c65c044363ed');
+  v_level := public.bot_member_level_of('6b9b0896-dd35-4349-864c-c65c044363ed');
+  v_row := public.bot_create_listing('6b9b0896-dd35-4349-864c-c65c044363ed', 'channel',
                                      'zz gold slot check', 'https://t.me/zztest', 'zz', 1000, 10);
   select coalesce(-sum(delta), 0) into v_paid
     from public.points_ledger
